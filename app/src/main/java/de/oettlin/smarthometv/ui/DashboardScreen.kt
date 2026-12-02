@@ -213,12 +213,12 @@ private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
 private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
     Column(
         Modifier
-            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(24.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
-            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(PANEL_RADIUS))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(PANEL_RADIUS))
+            .padding(PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.Text, modifier = Modifier.padding(start = 4.dp))
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.Text, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
 }

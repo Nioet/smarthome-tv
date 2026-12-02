@@ -36,6 +36,13 @@ import androidx.tv.material3.Text
 import androidx.tv.material3.Typography
 import de.oettlin.smarthometv.R
 
+/** Radien und Abstände der Kacheln: außen = innen + Abstand (Apple-Regel für verschachtelte Rundungen). */
+val ICON_CIRCLE = 28.dp
+val TILE_PADDING = 10.dp
+val TILE_RADIUS = ICON_CIRCLE / 2 + TILE_PADDING   // 24
+val PANEL_PADDING = 10.dp
+val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 34
+
 /** Farben wie Best Seat (dunkles Design), Aufbau wie Apple Home. */
 object BS {
     val Background = Color(0xFF0A0B0E)
@@ -103,7 +110,8 @@ fun AccessoryTile(
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(18.dp)
+    // Konzentrisch wie bei Apple: Kachelradius = Symbolkreis-Radius (14) + Abstand (10)
+    val shape = RoundedCornerShape(TILE_RADIUS)
     Surface(
         onClick = onClick,
         onLongClick = onLongClick,
@@ -121,10 +129,10 @@ fun AccessoryTile(
         ),
     ) {
         val light = on && !warn
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(TILE_PADDING)) {
             Box(
                 Modifier
-                    .size(30.dp)
+                    .size(ICON_CIRCLE)
                     .background(if (light) tint.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.12f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
