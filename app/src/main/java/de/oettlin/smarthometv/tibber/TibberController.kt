@@ -24,7 +24,10 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /** Ein Preisabschnitt (Stunde oder Viertelstunde). */
-data class TibberPrice(val startsAt: OffsetDateTime, val total: Double, val level: String)
+data class TibberPrice(val startsAt: OffsetDateTime, val total: Double, val level: String) {
+    /** Liegt der Abschnitt nach dem heutigen Tag? Verglichen in der Zeitzone der Preise (der TV läuft oft auf UTC). */
+    val isTomorrow: Boolean get() = startsAt.toLocalDate().isAfter(OffsetDateTime.now(startsAt.offset).toLocalDate())
+}
 
 data class TibberState(
     val configured: Boolean = false,
@@ -90,9 +93,10 @@ class TibberController(private val prefs: Prefs, private val scope: CoroutineSco
                     // Preise: stündlich prüfen, ob morgen schon da ist; sonst reicht der Zwischenspeicher
                     while (isActive) {
                         delay(60 * 60_000L + Random.nextLong(0, 10 * 60_000L))
-                        val haveTomorrow = _state.value.prices.any { it.startsAt.toLocalDate().isAfter(java.time.LocalDate.now()) }
+                        val haveTomorrow = _state.value.prices.any { it.isTomorrow }
                         val past = _state.value.prices.lastOrNull()?.startsAt?.isBefore(OffsetDateTime.now()) != false
-                        if (past || (!haveTomorrow && java.time.LocalTime.now().hour >= 14)) loadPrices()
+                        val localHour = _state.value.prices.firstOrNull()?.let { OffsetDateTime.now(it.startsAt.offset).hour } ?: 0
+                        if (past || (!haveTomorrow && localHour >= 14)) loadPrices()
                     }
                 } catch (e: Exception) {
                     Log.w(TAG, "Tibber", e)

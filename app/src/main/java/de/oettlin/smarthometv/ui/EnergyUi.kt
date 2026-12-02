@@ -103,10 +103,10 @@ fun TibberDialog(t: TibberState, onDismiss: () -> Unit) {
             if (t.prices.isNotEmpty()) PriceChart(t.prices, Modifier.fillMaxWidth().height(220.dp))
             t.cheapestAhead?.let {
                 Text("Am günstigsten: ${it.startsAt.toLocalTime().toString().take(5)} Uhr" +
-                    (if (it.startsAt.toLocalDate().isAfter(java.time.LocalDate.now())) " (morgen)" else "") +
+                    (if (it.isTomorrow) " (morgen)" else "") +
                     " · ${cents(it.total)}", fontSize = 16.sp, color = Green)
             }
-            if (t.prices.none { it.startsAt.toLocalDate().isAfter(java.time.LocalDate.now()) })
+            if (t.prices.none { it.isTomorrow })
                 Text("Die Preise für morgen kommen meist am frühen Nachmittag.", fontSize = 14.sp, color = BS.TextDim)
             if (t.liveEnabled) Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
                 t.power?.let { Stat2("Bezug", watts(it)) }
