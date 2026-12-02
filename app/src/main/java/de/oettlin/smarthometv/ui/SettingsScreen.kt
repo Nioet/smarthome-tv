@@ -1,0 +1,350 @@
+package de.oettlin.smarthometv.ui
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import de.oettlin.smarthometv.App
+import de.oettlin.smarthometv.homekit.PrefsAuthInfo
+import de.oettlin.smarthometv.service.BridgeService
+import kotlinx.coroutines.delay
+
+/**
+ * Einstellungen als Liste wie in Best Seat / tvOS: Zeilen mit Name links und Wert rechts.
+ * Die Tastatur erscheint erst nach OK auf einer Zeile, nicht schon beim Durchblättern.
+ */
+@Composable
+fun SettingsScreen(app: App, onBack: () -> Unit) {
+    val context = LocalContext.current
+    val prefs = app.prefs
+    val comfee by app.comfee.state.collectAsStateWithLifecycle()
+    val hue by app.hue.state.collectAsStateWithLifecycle()
+    val hc by app.homeConnect.state.collectAsStateWithLifecycle()
+
+    var ip by remember { mutableStateOf(prefs.comfeeIp) }
+    var id by remember { mutableStateOf(prefs.comfeeId) }
+    var token by remember { mutableStateOf(prefs.comfeeToken) }
+    var key by remember { mutableStateOf(prefs.comfeeKey) }
+    var hueIp by remember { mutableStateOf(prefs.hueIp) }
+    var hcId by remember { mutableStateOf(prefs.hcClientId) }
+    var hcSecret by remember { mutableStateOf(prefs.hcClientSecret) }
+    var comfeeHk by remember { mutableStateOf(prefs.comfeeHomeKit) }
+    var hcHk by remember { mutableStateOf(prefs.hcHomeKit) }
+    val modules by app.modules.collectAsStateWithLifecycle()
+    val bridge by BridgeService.status.collectAsStateWithLifecycle()
+    var comfeeMsg by remember { mutableStateOf("") }
+    var homekitMsg by remember { mutableStateOf("") }
+
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
+
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 48.dp, vertical = 30.dp)
+                .widthIn(max = 900.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text("Einstellungen", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text("OK auf einer Zeile zum Ändern · Zurück zur Startseite", fontSize = 14.sp, color = BS.TextDim)
+
+            // ---------------- Philips Hue
+            Header("Philips Hue")
+            ToggleRow("Hue nutzen", modules.hue, modifier = Modifier.focusRequester(first)) { prefs.hueEnabled = it; app.applyModules() }
+            if (modules.hue) {
+                EditRow("IP der Bridge", hueIp) { hueIp = it }
+                ActionRow(if (hue.configured) "Neu koppeln" else "Koppeln (erst Knopf auf der Bridge drücken)") {
+                    prefs.hueIp = hueIp
+                    app.hue.pair()
+                }
+                Note(hue.pairingHint ?: if (hue.configured) "Gekoppelt · ${hue.lights.size} Geräte" else null)
+                Note("Hue verbindet sich selbst mit Apple Home, deshalb nicht über diese App.")
+            }
+
+            // ---------------- Comfee
+            Header("Luftentfeuchter (Comfee / Midea)")
+            ToggleRow("Luftentfeuchter nutzen", modules.comfee) { prefs.comfeeEnabled = it; app.applyModules() }
+            if (modules.comfee) {
+                EditRow("IP-Adresse", ip) { ip = it }
+                EditRow("Geräte-ID", id) { id = it }
+                EditRow("Token", token, secret = true) { token = it }
+                EditRow("Key", key, secret = true) { key = it }
+                ActionRow("Speichern & verbinden") {
+                    prefs.comfeeIp = ip; prefs.comfeeId = id; prefs.comfeeToken = token; prefs.comfeeKey = key
+                    app.applyModules()
+                    comfeeMsg = "Gespeichert – verbinde …"
+                }
+                if (modules.homekit) ToggleRow("In Apple Home zeigen", comfeeHk) {
+                    comfeeHk = it; prefs.comfeeHomeKit = it; BridgeService.restart(context)
+                }
+                Note(comfeeMsg.ifBlank { null })
+                Note(comfee.error?.let { "Letzter Fehler: $it" }, warn = true)
+                Note(comfee.status?.let { "Diagnose: $it" })
+            }
+
+            // ---------------- Home Connect
+            Header("Home Connect (Bosch / Siemens)")
+            ToggleRow("Home Connect nutzen", modules.homeConnect) { prefs.hcEnabled = it; app.applyModules() }
+            if (modules.homeConnect) {
+                EditRow("Client ID", hcId) { hcId = it; prefs.hcClientId = it; app.homeConnect.reconfigure(); app.applyModules() }
+                EditRow("Client Secret", hcSecret, secret = true) { hcSecret = it; prefs.hcClientSecret = it; app.homeConnect.verifySecret() }
+                if (!hc.loggedIn) {
+                    ActionRow(if (hc.login != null) "Anmeldung läuft – Code ${hc.login!!.userCode}" else "Bei Home Connect anmelden", enabled = hcId.isNotBlank()) {
+                        app.homeConnect.startLogin()
+                    }
+                } else {
+                    if (hc.coffeeMakers.size > 1) {
+                        hc.coffeeMakers.forEach { m ->
+                            ActionRow((if (m.haId == hc.appliance?.haId) "✓ " else "    ") + "${m.name}${if (m.connected) "" else " (nicht verbunden)"}") {
+                                app.homeConnect.selectAppliance(m.haId)
+                            }
+                        }
+                    }
+                    InfoRow("Gerät", hc.appliance?.let { "${it.brand} ${it.name} · ${coffeeStatus(hc)}" } ?: "Suche …")
+                    InfoRow("Zustand", coffeeDiagnosis(hc))
+                    ActionRow("Zustand neu laden") { app.homeConnect.refreshNow() }
+                    if (hcSecret.isNotBlank()) ActionRow("Secret prüfen") { app.homeConnect.verifySecret() }
+                    if (modules.homekit) ToggleRow("In Apple Home zeigen", hcHk) {
+                        hcHk = it; prefs.hcHomeKit = it; BridgeService.restart(context)
+                    }
+                    ActionRow("Abmelden") { app.homeConnect.logout() }
+                }
+                Note(if (hcSecret.isBlank()) "Ohne Client Secret hält die Anmeldung nur 24 Stunden." else hc.secretCheck,
+                    warn = hc.secretCheck?.contains("✓") == false && hcSecret.isNotBlank())
+                Note(hc.error?.let { "Letzter Fehler: $it" }, warn = true)
+            }
+
+            // ---------------- Apple Home
+            Header("Apple Home")
+            ToggleRow("Mit Apple Home verbinden", modules.homekit) { prefs.homekitEnabled = it; app.applyModules() }
+            if (modules.homekit) {
+                InfoRow("Status", when {
+                    bridge.running && bridge.paired -> "Verbunden ✓"
+                    bridge.running -> "Bereit zum Hinzufügen"
+                    else -> bridge.error ?: "Startet …"
+                })
+                InfoRow("HomeKit-Code", PrefsAuthInfo.pin(prefs.raw))
+                ActionRow("Kopplung zurücksetzen") {
+                    PrefsAuthInfo.resetAll(prefs.raw)
+                    BridgeService.restart(context)
+                    homekitMsg = "Kopplung gelöscht – Brücke in der Home-App entfernen und neu hinzufügen."
+                }
+                Note("Nur Geräte mit „In Apple Home zeigen“ erscheinen dort. In der Home-App: + → Gerät hinzufügen → Weitere Optionen → „Smarthome TV“.")
+                Note(homekitMsg.ifBlank { null })
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(text.uppercase(), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = BS.TextDim,
+        modifier = Modifier.padding(top = 18.dp, bottom = 2.dp, start = 4.dp))
+}
+
+@Composable
+private fun Note(text: String?, warn: Boolean = false) {
+    if (text.isNullOrBlank()) return
+    Text(text, fontSize = 13.sp, color = if (warn) BS.Warn else BS.TextDim, modifier = Modifier.padding(start = 4.dp))
+}
+
+/** Zeile im Stil von Best Seat: grau, im Fokus weiß. */
+@Composable
+private fun RowSurface(onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, content: @Composable (focusedLight: Boolean) -> Unit) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = modifier.fillMaxWidth().height(52.dp),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = BS.TileOff,
+            focusedContainerColor = Color.White,
+            contentColor = BS.Text,
+            focusedContentColor = BS.TextOnLight,
+            disabledContainerColor = BS.TileOff.copy(alpha = 0.3f),
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+    ) { content(false) }
+}
+
+@Composable
+private fun ActionRow(label: String, enabled: Boolean = true, onClick: () -> Unit) {
+    RowSurface(onClick, enabled = enabled) {
+        Box(Modifier.fillMaxSize().padding(horizontal = 20.dp), contentAlignment = Alignment.CenterStart) {
+            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = BS.Accent.takeIf { enabled } ?: BS.TextDim)
+        }
+    }
+}
+
+@Composable
+private fun ToggleRow(label: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
+    RowSurface({ onChange(!on) }, modifier = modifier) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 16.sp)
+            Spacer(Modifier.weight(1f))
+            // Schalter wie in tvOS
+            Box(
+                Modifier.width(46.dp).height(26.dp)
+                    .background(if (on) Color(0xFF34C759) else Color(0xFF8E8E93).copy(alpha = 0.5f), RoundedCornerShape(13.dp)),
+                contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                Box(Modifier.padding(3.dp).width(20.dp).height(20.dp).background(Color.White, RoundedCornerShape(10.dp)))
+            }
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String) {
+    Row(
+        Modifier.fillMaxWidth().height(44.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 16.sp, color = BS.Text)
+        Spacer(Modifier.weight(1f))
+        Text(value, fontSize = 15.sp, color = BS.TextDim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * Eingabezeile: zeigt den Wert; erst OK öffnet das Textfeld mit Tastatur.
+ * Fertig (✓), Zurück oder Schließen der Tastatur übernimmt den Wert und kehrt zur Zeile zurück.
+ */
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+private fun EditRow(label: String, value: String, secret: Boolean = false, modifier: Modifier = Modifier, onCommit: (String) -> Unit) {
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember(value) { mutableStateOf(value) }
+    val rowFocus = remember { FocusRequester() }
+    val fieldFocus = remember { FocusRequester() }
+    var wasEditing by remember { mutableStateOf(false) }
+
+    fun finish() {
+        if (!editing) return
+        editing = false
+        if (draft != value) onCommit(draft.trim())
+    }
+
+    if (!editing) {
+        RowSurface(onClick = { draft = value; editing = true }, modifier = modifier.focusRequester(rowFocus)) {
+            Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(label, fontSize = 16.sp)
+                Spacer(Modifier.width(24.dp))
+                Spacer(Modifier.weight(1f))
+                Text(
+                    when {
+                        value.isBlank() -> "nicht gesetzt"
+                        secret -> "•".repeat(10) + " (${value.length} Zeichen)"
+                        else -> value
+                    },
+                    fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 560.dp),
+                    color = Color.Unspecified.takeIf { value.isNotBlank() } ?: BS.TextDim,
+                )
+            }
+        }
+        LaunchedEffect(Unit) {
+            if (wasEditing) { wasEditing = false; delay(50); runCatching { rowFocus.requestFocus() } }
+        }
+    } else {
+        val imeVisible = WindowInsets.isImeVisible
+        val keyboard = LocalSoftwareKeyboardController.current
+        var shownAt by remember { mutableStateOf(0L) }
+        LaunchedEffect(imeVisible) {
+            val now = android.os.SystemClock.uptimeMillis()
+            when {
+                imeVisible -> if (shownAt == 0L) shownAt = now
+                shownAt == 0L -> Unit
+                // Das Loslassen der OK-Taste schließt die Tastatur sofort wieder: dann erneut öffnen
+                now - shownAt < 900 -> { delay(80); keyboard?.show() }
+                else -> finish() // Tastatur vom Nutzer geschlossen: Wert übernehmen
+            }
+        }
+        LaunchedEffect(Unit) {
+            wasEditing = true
+            delay(50)
+            runCatching { fieldFocus.requestFocus() }
+            delay(50)
+            keyboard?.show()
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .height(52.dp)
+                .background(Color.White, RoundedCornerShape(14.dp))
+                .border(2.dp, BS.Accent, RoundedCornerShape(14.dp))
+                .padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(label, fontSize = 16.sp, color = BS.TextOnLight)
+            Spacer(Modifier.width(24.dp))
+            BasicTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                singleLine = true,
+                textStyle = TextStyle(color = BS.TextOnLight, fontSize = 15.sp, fontFamily = Inter),
+                cursorBrush = SolidColor(BS.Accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { finish() }),
+                modifier = Modifier
+                    .weight(1f)
+                    .focusRequester(fieldFocus)
+                    .onPreviewKeyEvent { e ->
+                        if (e.key == Key.Back && e.type == KeyEventType.KeyUp) { finish(); true } else false
+                    },
+            )
+        }
+    }
+}

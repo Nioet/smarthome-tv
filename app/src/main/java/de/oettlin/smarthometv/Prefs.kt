@@ -1,0 +1,81 @@
+package de.oettlin.smarthometv
+
+import android.content.Context
+import android.content.SharedPreferences
+
+/** Alle Einstellungen der App, gespeichert in SharedPreferences. */
+class Prefs(context: Context) {
+    val raw: SharedPreferences =
+        context.getSharedPreferences("smarthome", Context.MODE_PRIVATE)
+
+    // Comfee / Midea (Werte aus "msmart-ng discover", siehe README)
+    var comfeeIp: String
+        get() = raw.getString("comfee_ip", "") ?: ""
+        set(v) = raw.edit().putString("comfee_ip", v.trim()).apply()
+    var comfeeId: String
+        get() = raw.getString("comfee_id", "") ?: ""
+        set(v) = raw.edit().putString("comfee_id", v.trim()).apply()
+    var comfeeToken: String
+        get() = raw.getString("comfee_token", "") ?: ""
+        set(v) = raw.edit().putString("comfee_token", v.trim()).apply()
+    var comfeeKey: String
+        get() = raw.getString("comfee_key", "") ?: ""
+        set(v) = raw.edit().putString("comfee_key", v.trim()).apply()
+
+    val comfeeConfigured: Boolean
+        get() = comfeeEnabled && comfeeIp.isNotBlank() && comfeeId.isNotBlank()
+
+    // ---- Welche Funktionen genutzt werden (alles optional). Ohne gespeicherten Wert: an, wenn schon eingerichtet.
+    var comfeeEnabled: Boolean
+        get() = raw.getBoolean("comfee_enabled", comfeeIp.isNotBlank())
+        set(v) = raw.edit().putBoolean("comfee_enabled", v).apply()
+    var hueEnabled: Boolean
+        get() = raw.getBoolean("hue_enabled", hueUser.isNotBlank())
+        set(v) = raw.edit().putBoolean("hue_enabled", v).apply()
+    var hcEnabled: Boolean
+        get() = raw.getBoolean("hc_enabled", hcClientId.isNotBlank())
+        set(v) = raw.edit().putBoolean("hc_enabled", v).apply()
+
+    // ---- Pro Gerät: über die HomeKit-Brücke in Apple Home zeigen?
+    var comfeeHomeKit: Boolean
+        get() = raw.getBoolean("comfee_homekit", true)
+        set(v) = raw.edit().putBoolean("comfee_homekit", v).apply()
+    var hcHomeKit: Boolean
+        get() = raw.getBoolean("hc_homekit", true)
+        set(v) = raw.edit().putBoolean("hc_homekit", v).apply()
+
+    // Philips Hue
+    var hueIp: String
+        get() = raw.getString("hue_ip", "") ?: ""
+        set(v) = raw.edit().putString("hue_ip", v.trim()).apply()
+    var hueUser: String
+        get() = raw.getString("hue_user", "") ?: ""
+        set(v) = raw.edit().putString("hue_user", v).apply()
+
+    // Home Connect (Kaffeevollautomat); Client ID/Secret aus dem Home-Connect-Entwicklerportal
+    var hcClientId: String
+        get() = raw.getString("hc_client_id", "") ?: ""
+        set(v) = raw.edit().putString("hc_client_id", v.trim()).apply()
+    var hcClientSecret: String
+        get() = raw.getString("hc_client_secret", "") ?: ""
+        set(v) = raw.edit().putString("hc_client_secret", v.trim()).apply()
+    var hcAccessToken: String
+        get() = raw.getString("hc_access", "") ?: ""
+        set(v) = raw.edit().putString("hc_access", v).apply()
+    var hcRefreshToken: String
+        get() = raw.getString("hc_refresh", "") ?: ""
+        set(v) = raw.edit().putString("hc_refresh", v).apply()
+    /** Gewähltes Home-Connect-Gerät (haId); leer = automatisch (Name mit „WT“ bevorzugt). */
+    var hcHaId: String
+        get() = raw.getString("hc_ha_id", "") ?: ""
+        set(v) = raw.edit().putString("hc_ha_id", v).apply()
+    var hcExpiresAt: Long
+        get() = raw.getLong("hc_expires", 0L)
+        set(v) = raw.edit().putLong("hc_expires", v).apply()
+
+    // HomeKit-Brücke
+    /** Mit Apple Home verbinden (HomeKit-Brücke). Ohne gespeicherten Wert: an, wenn schon gekoppelt. */
+    var homekitEnabled: Boolean
+        get() = raw.getBoolean("homekit_enabled", raw.all.keys.any { it.startsWith("hap_user_") })
+        set(v) = raw.edit().putBoolean("homekit_enabled", v).apply()
+}

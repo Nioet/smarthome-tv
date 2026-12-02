@@ -1,0 +1,375 @@
+package de.oettlin.smarthometv.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.DeviceThermostat
+import androidx.compose.material.icons.rounded.Hvac
+import androidx.compose.material.icons.rounded.LocalDrink
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.WaterDrop
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.tv.material3.ClickableSurfaceDefaults
+import androidx.tv.material3.Icon
+import androidx.tv.material3.Surface
+import androidx.tv.material3.Text
+import de.oettlin.smarthometv.App
+import de.oettlin.smarthometv.hue.HueKind
+import de.oettlin.smarthometv.hue.HueLight
+import de.oettlin.smarthometv.midea.ComfeeState
+import de.oettlin.smarthometv.midea.DehumidifierProtocol as P
+import de.oettlin.smarthometv.service.BridgeService
+import kotlinx.coroutines.delay
+import java.util.Locale
+
+/** Was im Detailfenster gezeigt wird (langes OK auf einer Kachel). */
+private sealed interface Detail {
+    data object Comfee : Detail
+    data object Coffee : Detail
+    data class Light(val id: String) : Detail
+}
+
+/**
+ * Startseite im Stil von Apple Home: Geräte als Kacheln, nach Räumen gruppiert.
+ * OK schaltet, langes OK öffnet die Feinsteuerung. Einstellungen über das Zahnrad oben rechts oder die Menütaste.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
+    val comfee by app.comfee.state.collectAsStateWithLifecycle()
+    val hue by app.hue.state.collectAsStateWithLifecycle()
+    val coffee by app.homeConnect.state.collectAsStateWithLifecycle()
+    val modules by app.modules.collectAsStateWithLifecycle()
+    var detail by remember { mutableStateOf<Detail?>(null) }
+    val firstTile = remember { FocusRequester() }
+    LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background))),
+    ) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 40.dp, vertical = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Header(comfee, hue.lights.values.toList(), coffee, onOpenSettings)
+
+            // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (modules.comfee) {
+                    Section("Luftentfeuchter") {
+                        ComfeeTiles(comfee, firstTile, onOpenSettings,
+                            toggle = { s -> app.comfee.setPower(!s.on) },
+                            details = { detail = Detail.Comfee })
+                    }
+                }
+                if (modules.hue && !hue.configured) {
+                    Section("Licht") {
+                        AccessoryTile(Icons.Rounded.Lightbulb, BS.Lamp, "Hue", "Einrichten", on = false, onClick = onOpenSettings)
+                    }
+                }
+                val coffeeTile: @Composable () -> Unit = {
+                    CoffeeTile(coffee,
+                        onClick = {
+                            when {
+                                !coffee.configured -> onOpenSettings()
+                                !coffee.loggedIn -> app.homeConnect.startLogin()
+                                coffee.appliance?.connected == true -> app.homeConnect.setPower(!coffee.isOn)
+                                else -> detail = Detail.Coffee
+                            }
+                        },
+                        onLongClick = { if (coffee.loggedIn) detail = Detail.Coffee else onOpenSettings() })
+                }
+                val kitchen = hue.rooms.firstOrNull { it.name.equals("Küche", ignoreCase = true) && it.lightIds.any { id -> id in hue.lights } }
+                if (modules.homeConnect && kitchen == null) Section("Küche") { coffeeTile() }
+                hue.rooms.forEach { room ->
+                    val lights = room.lightIds.mapNotNull { hue.lights[it] }
+                    if (lights.isNotEmpty()) {
+                        Section(room.name) {
+                            if (modules.homeConnect && room == kitchen) coffeeTile()
+                            lights.forEach { l ->
+                                HueTile(l,
+                                    onClick = { app.hue.setLightOn(l.id, !l.on) },
+                                    onLongClick = if (l.dimmable) ({ detail = Detail.Light(l.id) }) else null)
+                            }
+                        }
+                    }
+                }
+            }
+            hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
+            if (!modules.any) EmptyState(onOpenSettings)
+        }
+
+        when (val d = detail) {
+            Detail.Comfee -> ComfeeDialog(app, comfee) { detail = null }
+            Detail.Coffee -> CoffeeDialog(app, coffee) { detail = null }
+            is Detail.Light -> hue.lights[d.id]?.let { l -> LightDialog(app, l) { detail = null } }
+            null -> Unit
+        }
+        if (coffee.login != null) HomeConnectLoginDialog(coffee) { }
+    }
+}
+
+// ---------------------------------------------------------------- Kopfzeile
+
+@Composable
+private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, onOpenSettings: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(16.dp))
+            RoundIconButton(Icons.Rounded.Settings, onOpenSettings)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            comfee.status?.let { s ->
+                SummaryPill(Icons.Rounded.DeviceThermostat, BS.Warm, "${fmt1(s.temperature)} °C")
+                SummaryPill(Icons.Rounded.WaterDrop, BS.Water, "${s.currentHumidity} %")
+                if (s.tankFull) SummaryPill(Icons.Rounded.LocalDrink, BS.Warn, "Wassertank voll")
+            }
+            val lampsOn = lights.count { it.on && it.kind == HueKind.LIGHT }
+            if (lights.isNotEmpty()) {
+                SummaryPill(Icons.Rounded.Lightbulb, BS.Lamp, if (lampsOn == 0) "Alle Lichter aus" else "$lampsOn ${if (lampsOn == 1) "Licht" else "Lichter"} an")
+            }
+            coffee.problems.firstOrNull()?.let { SummaryPill(Icons.Rounded.LocalCafe, BS.Warn, alertName(it)) }
+            lights.filter { it.kind == HueKind.FAN && it.on }.forEach { SummaryPill(Icons.Rounded.Air, BS.Fan, "${it.name} an") }
+        }
+    }
+}
+
+@Composable
+private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
+    Surface(
+        onClick = onClick,
+        modifier = Modifier.size(42.dp),
+        shape = ClickableSurfaceDefaults.shape(CircleShape),
+        colors = ClickableSurfaceDefaults.colors(
+            containerColor = Color.White.copy(alpha = 0.10f),
+            focusedContainerColor = Color.White,
+            contentColor = BS.TextDim,
+            focusedContentColor = BS.TextOnLight,
+        ),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = "Einstellungen", modifier = Modifier.size(22.dp))
+        }
+    }
+}
+
+/** Raum-Überschrift mit einer waagerechten Reihe Kacheln. */
+@Composable
+private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = BS.Text)
+        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), content = tiles)
+    }
+}
+
+/** Noch nichts eingerichtet: Hinweis mit Weg zu den Einstellungen. */
+@Composable
+private fun EmptyState(onOpenSettings: () -> Unit) {
+    Column(
+        Modifier.padding(top = 40.dp).width(560.dp).background(BS.Panel, RoundedCornerShape(24.dp)).padding(28.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Willkommen", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+        Text("Noch sind keine Geräte eingerichtet. In den Einstellungen wählst du, was du nutzt: " +
+            "Philips Hue, Comfee-Luftentfeuchter, Home Connect (Bosch/Siemens) – und ob die App sich mit Apple Home verbindet.",
+            fontSize = 15.sp, color = BS.TextDim)
+        ChipButton("Einstellungen öffnen", selected = true, onClick = onOpenSettings)
+    }
+}
+
+// ---------------------------------------------------------------- Kacheln
+
+@Composable
+private fun ComfeeTiles(
+    state: ComfeeState,
+    first: FocusRequester,
+    onOpenSettings: () -> Unit,
+    toggle: (P.Status) -> Unit,
+    details: () -> Unit,
+) {
+    val s = state.status
+    run {
+        val status = when {
+            !state.configured -> "Einrichten"
+            s == null -> if (state.error != null) "Nicht erreichbar" else "Verbinde …"
+            !state.online -> "Keine Verbindung"
+            s.on -> "Läuft · Ziel ${s.targetHumidity} %"
+            else -> "Aus · Ziel ${s.targetHumidity} %"
+        }
+        AccessoryTile(
+            Icons.Rounded.Hvac, BS.Water, "Luftentfeuchter", status, on = s?.on == true,
+            modifier = Modifier.focusRequester(first),
+            onLongClick = if (s != null) details else null,
+            onClick = { if (s != null) toggle(s) else onOpenSettings() },
+        )
+    }
+    if (s == null) return
+    run {
+        AccessoryTile(Icons.Rounded.WaterDrop, BS.Water, "Luftfeuchtigkeit", "${s.currentHumidity} %", on = false, onClick = details)
+    }
+    run {
+        AccessoryTile(Icons.Rounded.DeviceThermostat, BS.Warm, "Temperatur", "${fmt1(s.temperature)} °C", on = false, onClick = details)
+    }
+    run {
+        AccessoryTile(
+            Icons.Rounded.LocalDrink, BS.Water, "Wassertank", if (s.tankFull) "Voll – bitte leeren" else "OK",
+            on = false, warn = s.tankFull, onClick = details,
+        )
+    }
+}
+
+@Composable
+private fun HueTile(l: HueLight, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+    val (icon, tint) = when (l.kind) {
+        HueKind.FAN -> Icons.Rounded.Air to BS.Fan
+        HueKind.SWITCH -> Icons.Rounded.Power to BS.Accent
+        HueKind.LIGHT -> Icons.Rounded.Lightbulb to BS.Lamp
+    }
+    val status = when {
+        !l.reachable -> "Nicht erreichbar"
+        !l.on -> "Aus"
+        l.dimmable -> "An · ${percent(l.brightness)} %"
+        else -> "An"
+    }
+    AccessoryTile(icon, tint, l.name, status, on = l.on && l.reachable, onLongClick = onLongClick, onClick = onClick)
+}
+
+// ---------------------------------------------------------------- Detailfenster
+
+@Composable
+private fun DetailPanel(title: String, subtitle: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier
+                .width(720.dp)
+                .background(BS.Panel, RoundedCornerShape(28.dp))
+                .padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Column {
+                Text(title, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+                Text(subtitle, fontSize = 15.sp, color = BS.TextDim)
+            }
+            content()
+        }
+    }
+}
+
+@Composable
+private fun ControlRow(label: String, content: @Composable RowScope.() -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (label.isNotEmpty()) Text(label, fontSize = 15.sp, color = BS.TextDim, modifier = Modifier.width(90.dp))
+        content()
+    }
+}
+
+@Composable
+private fun ComfeeDialog(app: App, state: ComfeeState, onDismiss: () -> Unit) {
+    val s = state.status ?: return onDismiss()
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
+    DetailPanel("Luftentfeuchter", if (s.on) "Läuft" else "Aus", onDismiss) {
+        Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+            Stat("Raumluft", "${s.currentHumidity}", "%")
+            Stat("Ziel", "${s.targetHumidity}", "%")
+            Stat("Temperatur", fmt1(s.temperature), "°C")
+        }
+        ControlRow("") {
+            ChipButton(if (s.on) "Ausschalten" else "Einschalten", selected = s.on, modifier = Modifier.focusRequester(focus)) {
+                app.comfee.setPower(!s.on)
+            }
+            ChipButton("Ziel −") { app.comfee.setTarget(s.targetHumidity - 5) }
+            ChipButton("Ziel +") { app.comfee.setTarget(s.targetHumidity + 5) }
+        }
+        ControlRow("Modus") {
+            ChipButton("Zielfeuchte", s.on && s.mode == P.MODE_TARGET) { app.comfee.setMode(P.MODE_TARGET) }
+            ChipButton("Dauer", s.on && s.mode == P.MODE_CONTINUOUS) { app.comfee.setMode(P.MODE_CONTINUOUS) }
+            ChipButton("Auto", s.on && s.mode == P.MODE_SMART) { app.comfee.setMode(P.MODE_SMART) }
+            ChipButton("Wäsche", s.on && s.mode == P.MODE_DRY) { app.comfee.setMode(P.MODE_DRY) }
+        }
+        ControlRow("Lüfter") {
+            ChipButton("Leise", s.fanSpeed in 1..49) { app.comfee.setFan(P.FAN_LOW) }
+            ChipButton("Mittel", s.fanSpeed in 50..69) { app.comfee.setFan(P.FAN_MEDIUM) }
+            ChipButton("Stark", s.fanSpeed >= 70) { app.comfee.setFan(P.FAN_HIGH) }
+        }
+    }
+}
+
+@Composable
+private fun LightDialog(app: App, l: HueLight, onDismiss: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
+    DetailPanel(l.name, if (l.on) "An · ${percent(l.brightness)} %" else "Aus", onDismiss) {
+        ControlRow("") {
+            ChipButton(if (l.on) "Ausschalten" else "Einschalten", selected = l.on, modifier = Modifier.focusRequester(focus)) {
+                app.hue.setLightOn(l.id, !l.on)
+            }
+        }
+        ControlRow("Helligkeit") {
+            listOf(10, 25, 50, 75, 100).forEach { p ->
+                val bri = (p * 254 / 100).coerceAtLeast(1)
+                ChipButton("$p %", selected = l.on && kotlin.math.abs(percent(l.brightness) - p) <= 3) {
+                    app.hue.setLightBrightness(l.id, bri)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Stat(label: String, value: String, unit: String) {
+    Column {
+        Text(label, fontSize = 14.sp, color = BS.TextDim)
+        BigValue(value, unit)
+    }
+}
+
+private fun fmt1(v: Double) = String.format(Locale.GERMANY, "%.1f", v)
+private fun percent(bri: Int) = (bri * 100 + 127) / 254

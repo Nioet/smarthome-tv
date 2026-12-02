@@ -1,0 +1,98 @@
+# Smarthome TV
+
+Eine Smarthome-Übersicht für Android TV / Google TV, gestaltet wie Apple Home und [Best Seat](https://github.com/burni2001/best-seat).
+Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, langes OK öffnet die Feinsteuerung.
+
+**Alles ist optional.** In den Einstellungen (Zahnrad oben rechts oder Menütaste) schaltest du nur ein, was du nutzt:
+
+| Funktion | Verbindung | Was die App kann |
+|---|---|---|
+| **Philips Hue** | lokal über die Hue Bridge | alle Lampen und Schalter nach Räumen, Helligkeit; Geräte mit „Ventilator“/„Lüfter“ im Namen erscheinen als Ventilator |
+| **Comfee-/Midea-Luftentfeuchter** | lokal im WLAN (Midea-Protokoll V3) | Ein/Aus, Zielfeuchte, Modus, Lüfter, Raumfeuchte, Temperatur, Tank |
+| **Home Connect** (Bosch/Siemens) | Cloud | Kaffeevollautomat: Ein/Standby, Getränk starten, Meldungen (Wassertank leer …) |
+| **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
+
+Für jedes Gerät gibt es den Schalter **„In Apple Home zeigen“**. Geräte, die sich selbst mit Apple Home verbinden (Hue, später Tado, IKEA), laufen nicht über die Brücke.
+Ist **„Mit Apple Home verbinden“** aus, startet die Brücke gar nicht.
+
+Geplante Erweiterungen (Tado, Roborock, IKEA Dirigera): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
+
+---
+
+## Installieren
+
+1. APK aus den **Releases** dieses Repos herunterladen (`smarthome-tv-<version>.apk`).
+2. Am Fernseher die Entwickleroptionen und **USB-/Netzwerk-Debugging** einschalten.
+3. Mit den [Android platform-tools](https://developer.android.com/tools/releases/platform-tools) am Computer:
+
+```bash
+adb connect <IP-des-Fernsehers>:5555
+adb install -r smarthome-tv-<version>.apk
+```
+
+Damit die App im Hintergrund weiterläuft (Brücke, Meldungen):
+
+```bash
+adb shell dumpsys deviceidle whitelist +de.oettlin.smarthometv
+adb shell cmd appops set de.oettlin.smarthometv RUN_ANY_IN_BACKGROUND allow
+```
+
+Am Fernseher außerdem „Netzwerk-Standby“ bzw. „Schnellstart“ einschalten, sonst ist der TV im Standby nicht erreichbar.
+
+**Lange Werte eintippen** (Client Secret, Token): Am TV die Zeile mit OK öffnen, dann am Computer
+`tools/tv-einfuegen.sh <IP-des-Fernsehers>` starten und **danach** den Wert kopieren. Das Skript tippt ihn per adb ein und leert die Zwischenablage.
+
+---
+
+## Einrichten
+
+### Philips Hue
+IP der Bridge eintragen (steht im Router), den runden Knopf auf der Bridge drücken, dann „Koppeln“.
+
+### Comfee-/Midea-Luftentfeuchter
+Die App braucht IP, Geräte-ID, Token und Key. Am Computer im selben WLAN:
+
+```bash
+python3 -m venv venv && venv/bin/pip install msmart-ng
+venv/bin/python -I tools/comfee-schluessel-holen.py
+```
+
+Das Skript findet das Gerät, fragt nach dem MSmartHome-Konto (Passwort tippst du selbst, es wird nicht gespeichert), holt Token und Key und prüft sie am Gerät.
+Konten mit „Mit Apple anmelden“ haben kein Passwort: dann in der App ein Passwort setzen bzw. ein Konto mit E-Mail und Passwort nutzen.
+
+### Home Connect (Bosch/Siemens)
+1. Im [Home Connect Developer Portal](https://developer.home-connect.com) eine Anwendung anlegen, Flow **Device Flow**.
+2. In der TV-App **Client ID** und **Client Secret** eintragen, „Bei Home Connect anmelden“: Der TV zeigt einen QR-Code, Anmeldung am Handy.
+3. Sind mehrere Kaffeevollautomaten im Konto, in den Einstellungen den richtigen wählen (✓).
+
+Die App nutzt den Ereignis-Kanal von Home Connect und bleibt so unter dem Limit von 1000 Anfragen am Tag.
+Einschalten geht aus **Standby**, nicht aus „Aus“.
+
+### Apple Home
+„Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.
+Die Warnung „nicht zertifiziert“ bestätigen. HomePod bzw. Apple TV bleiben die Steuerzentrale.
+
+---
+
+## Selbst bauen
+
+JDK 17 und Android SDK (Platform 35). Dann:
+
+```bash
+gradle assembleRelease      # oder in Android Studio öffnen
+```
+
+Die APK liegt unter `app/build/outputs/apk/release/`. Hinweis: HAP-Java bringt zwei Bibliotheken doppelt mit; die Ausschlüsse stehen in `app/build.gradle.kts`.
+
+## Aufbau des Codes
+
+```
+app/src/main/java/de/oettlin/smarthometv/
+├── App.kt, Prefs.kt         Start, Einstellungen, welche Funktionen an sind
+├── midea/                   Comfee/Midea: Verschlüsselung, Protokoll, Abfrage
+├── hue/                     Hue Bridge (lokale REST-API)
+├── homeconnect/             Home Connect (Device Flow, Ereignis-Kanal)
+├── homekit/                 HomeKit-Brücke (HAP-Java) und die Geräte dafür
+├── service/                 Hintergrund-Dienst + Autostart
+└── ui/                      Oberfläche (Compose for TV)
+```

@@ -1,0 +1,13 @@
+.gradle/
+build/
+app/build/
+local.properties
+.idea/
+*.iml
+tools/comfee-schluessel.json
+tools/comfee-login-geraet.txt
+venv/
+.kotlin/
+*.jks
+keystore.properties
+__pycache__/
