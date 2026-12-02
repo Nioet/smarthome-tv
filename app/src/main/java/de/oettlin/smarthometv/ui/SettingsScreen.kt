@@ -69,6 +69,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val comfee by app.comfee.state.collectAsStateWithLifecycle()
     val hue by app.hue.state.collectAsStateWithLifecycle()
     val hc by app.homeConnect.state.collectAsStateWithLifecycle()
+    val tibber by app.tibber.state.collectAsStateWithLifecycle()
+    val anker by app.anker.state.collectAsStateWithLifecycle()
 
     var ip by remember { mutableStateOf(prefs.comfeeIp) }
     var id by remember { mutableStateOf(prefs.comfeeId) }
@@ -163,6 +165,30 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note(if (hcSecret.isBlank()) "Ohne Client Secret hält die Anmeldung nur 24 Stunden." else hc.secretCheck,
                     warn = hc.secretCheck?.contains("✓") == false && hcSecret.isNotBlank())
                 Note(hc.error?.let { "Letzter Fehler: $it" }, warn = true)
+            }
+
+            // ---------------- Tibber
+            Header("Tibber (Strompreis, Pulse)")
+            ToggleRow("Tibber nutzen", modules.tibber) { prefs.tibberEnabled = it; app.applyModules() }
+            if (modules.tibber) {
+                EditRow("Zugangs-Token", prefs.tibberToken, secret = true) { prefs.tibberToken = it; app.tibber.applyEnabled(); app.applyModules() }
+                InfoRow("Zuhause", tibber.homeName?.let { "$it · Pulse: ${if (tibber.liveEnabled) "ja" else "nein"}" } ?: if (prefs.tibberToken.isBlank()) "Token fehlt" else "Lade …")
+                tibber.current?.let { InfoRow("Preis jetzt", "${cents(it.total)} · ${levelName(it.level)} · ${tibber.prices.size} Preise geladen") }
+                Note("Token unter developer.tibber.com → Access Token erstellen. Tibber verbindet sich nicht mit Apple Home.")
+                Note(tibber.error?.let { "Letzter Fehler: $it" }, warn = true)
+            }
+
+            // ---------------- Anker
+            Header("Anker SOLIX (Solarbank / Powerstation)")
+            ToggleRow("Anker nutzen", modules.anker) { prefs.ankerEnabled = it; app.applyModules() }
+            if (modules.anker) {
+                EditRow("E-Mail (Anker-App)", prefs.ankerEmail) { prefs.ankerEmail = it; app.anker.applyEnabled(); app.applyModules() }
+                EditRow("Passwort", prefs.ankerPassword, secret = true) { prefs.ankerPassword = it; app.anker.applyEnabled(); app.applyModules() }
+                EditRow("Land (2 Buchstaben)", prefs.ankerCountry) { prefs.ankerCountry = it; app.anker.applyEnabled() }
+                InfoRow("Anlage", if (anker.updated > 0) "${anker.siteName} · Solar ${anker.solarPower?.let { watts(it) } ?: "–"} · Akku ${anker.batterySoc?.toInt() ?: "–"} %" else "Noch keine Daten")
+                Note("Inoffizielle Schnittstelle der Anker-App (nachgebaut nach anker-solix-api). Das Passwort bleibt auf dem TV gespeichert, weil die Anmeldung sich alle paar Tage erneuert.")
+                Note(anker.rawKeys.ifBlank { null }?.let { "Felder: $it" })
+                Note(anker.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
 
             // ---------------- Apple Home

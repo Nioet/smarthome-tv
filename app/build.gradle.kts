@@ -12,8 +12,8 @@ android {
         applicationId = "de.oettlin.smarthometv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -65,6 +65,8 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
     // QR-Code für die Home-Connect-Anmeldung am Handy
     implementation("com.google.zxing:core:3.5.3")
+    // WebSocket für Tibber Pulse (Live-Werte)
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 
     // HomeKit Accessory Protocol (Brücke für Apple Home).

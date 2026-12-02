@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Hvac
 import androidx.compose.material.icons.rounded.LocalDrink
@@ -65,6 +66,8 @@ import java.util.Locale
 private sealed interface Detail {
     data object Comfee : Detail
     data object Coffee : Detail
+    data object Tibber : Detail
+    data object Anker : Detail
     data class Light(val id: String) : Detail
 }
 
@@ -79,6 +82,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val hue by app.hue.state.collectAsStateWithLifecycle()
     val coffee by app.homeConnect.state.collectAsStateWithLifecycle()
     val modules by app.modules.collectAsStateWithLifecycle()
+    val tibber by app.tibber.state.collectAsStateWithLifecycle()
+    val anker by app.anker.state.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
     val firstTile = remember { FocusRequester() }
     LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
@@ -95,7 +100,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 .padding(horizontal = 40.dp, vertical = 26.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            Header(comfee, hue.lights.values.toList(), coffee, onOpenSettings)
+            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -139,6 +144,12 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                     }
                 }
             }
+            if (modules.tibber || modules.anker) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (modules.tibber) Section("Strom") { TibberTiles(tibber, { detail = Detail.Tibber }, onOpenSettings) }
+                    if (modules.anker) Section(anker.siteName ?: "Solar") { AnkerTiles(anker, { detail = Detail.Anker }, onOpenSettings) }
+                }
+            }
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
         }
@@ -146,6 +157,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
         when (val d = detail) {
             Detail.Comfee -> ComfeeDialog(app, comfee) { detail = null }
             Detail.Coffee -> CoffeeDialog(app, coffee) { detail = null }
+            Detail.Tibber -> TibberDialog(tibber) { detail = null }
+            Detail.Anker -> AnkerDialog(anker) { detail = null }
             is Detail.Light -> hue.lights[d.id]?.let { l -> LightDialog(app, l) { detail = null } }
             null -> Unit
         }
@@ -156,7 +169,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 // ---------------------------------------------------------------- Kopfzeile
 
 @Composable
-private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, onOpenSettings: () -> Unit) {
+private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, onOpenSettings: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
@@ -174,6 +187,7 @@ private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettl
             if (lights.isNotEmpty()) {
                 SummaryPill(Icons.Rounded.Lightbulb, BS.Lamp, if (lampsOn == 0) "Alle Lichter aus" else "$lampsOn ${if (lampsOn == 1) "Licht" else "Lichter"} an")
             }
+            price?.let { SummaryPill(Icons.Rounded.Bolt, Color(0xFFFF9F0A), it) }
             coffee.problems.firstOrNull()?.let { SummaryPill(Icons.Rounded.LocalCafe, BS.Warn, alertName(it)) }
             lights.filter { it.kind == HueKind.FAN && it.on }.forEach { SummaryPill(Icons.Rounded.Air, BS.Fan, "${it.name} an") }
         }

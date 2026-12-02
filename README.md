@@ -10,6 +10,8 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **Philips Hue** | lokal über die Hue Bridge | alle Lampen und Schalter nach Räumen, Helligkeit; Geräte mit „Ventilator“/„Lüfter“ im Namen erscheinen als Ventilator |
 | **Comfee-/Midea-Luftentfeuchter** | lokal im WLAN (Midea-Protokoll V3) | Ein/Aus, Zielfeuchte, Modus, Lüfter, Raumfeuchte, Temperatur, Tank |
 | **Home Connect** (Bosch/Siemens) | Cloud | Kaffeevollautomat: Ein/Standby, Getränk starten, Meldungen (Wassertank leer …) |
+| **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |
+| **Anker SOLIX** (Solarbank/Powerstation) | Cloud (inoffiziell) | Solarleistung, Akkustand, Ausgang, Hausverbrauch – *experimentell* |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
 Für jedes Gerät gibt es den Schalter **„In Apple Home zeigen“**. Geräte, die sich selbst mit Apple Home verbinden (Hue, später Tado, IKEA), laufen nicht über die Brücke.
@@ -68,6 +70,15 @@ Konten mit „Mit Apple anmelden“ haben kein Passwort: dann in der App ein Pas
 Die App nutzt den Ereignis-Kanal von Home Connect und bleibt so unter dem Limit von 1000 Anfragen am Tag.
 Einschalten geht aus **Standby**, nicht aus „Aus“.
 
+### Tibber
+Auf [developer.tibber.com](https://developer.tibber.com) einloggen → **Access Token** erstellen. In der TV-App „Tibber nutzen“ einschalten und den Token eintragen (am besten mit `tools/tv-einfuegen.sh`).
+Preise holt die App nur ein paarmal am Tag (Tibber bittet darum); mit einem **Pulse** kommen Verbrauch und Einspeisung live über WebSocket.
+
+### Anker SOLIX (experimentell)
+„Anker nutzen“ einschalten, E-Mail und Passwort des Anker-App-Kontos eintragen, Land (z. B. `DE`).
+Die Schnittstelle ist nicht offiziell; sie ist nach [anker-solix-api](https://github.com/thomluther/anker-solix-api) nachgebaut. Das Passwort bleibt auf dem TV gespeichert,
+weil sich die Anmeldung alle paar Tage erneuert. Die Feldnamen der Anlage sind nicht dokumentiert: Stimmen Werte nicht, die Zeile „Felder“ in den Einstellungen abfotografieren.
+
 ### Apple Home
 „Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.
 Die Warnung „nicht zertifiziert“ bestätigen. HomePod bzw. Apple TV bleiben die Steuerzentrale.
@@ -92,6 +103,8 @@ app/src/main/java/de/oettlin/smarthometv/
 ├── midea/                   Comfee/Midea: Verschlüsselung, Protokoll, Abfrage
 ├── hue/                     Hue Bridge (lokale REST-API)
 ├── homeconnect/             Home Connect (Device Flow, Ereignis-Kanal)
+├── tibber/                  Tibber (GraphQL, Pulse per WebSocket)
+├── anker/                   Anker SOLIX (inoffizielle Cloud-API)
 ├── homekit/                 HomeKit-Brücke (HAP-Java) und die Geräte dafür
 ├── service/                 Hintergrund-Dienst + Autostart
 └── ui/                      Oberfläche (Compose for TV)

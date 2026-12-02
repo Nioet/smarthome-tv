@@ -73,6 +73,28 @@ class Prefs(context: Context) {
         get() = raw.getLong("hc_expires", 0L)
         set(v) = raw.edit().putLong("hc_expires", v).apply()
 
+    // Tibber (persönlicher Zugangs-Token von developer.tibber.com)
+    var tibberEnabled: Boolean
+        get() = raw.getBoolean("tibber_enabled", false)
+        set(v) = raw.edit().putBoolean("tibber_enabled", v).apply()
+    var tibberToken: String
+        get() = raw.getString("tibber_token", "") ?: ""
+        set(v) = raw.edit().putString("tibber_token", v.trim()).apply()
+
+    // Anker SOLIX (Konto der Anker-App; das Passwort braucht die App für die erneute Anmeldung alle paar Tage)
+    var ankerEnabled: Boolean
+        get() = raw.getBoolean("anker_enabled", false)
+        set(v) = raw.edit().putBoolean("anker_enabled", v).apply()
+    var ankerEmail: String
+        get() = raw.getString("anker_email", "") ?: ""
+        set(v) = raw.edit().putString("anker_email", v.trim()).apply()
+    var ankerPassword: String
+        get() = raw.getString("anker_password", "") ?: ""
+        set(v) = raw.edit().putString("anker_password", v).apply()
+    var ankerCountry: String
+        get() = raw.getString("anker_country", "DE") ?: "DE"
+        set(v) = raw.edit().putString("anker_country", v.trim().uppercase()).apply()
+
     // HomeKit-Brücke
     /** Mit Apple Home verbinden (HomeKit-Brücke). Ohne gespeicherten Wert: an, wenn schon gekoppelt. */
     var homekitEnabled: Boolean

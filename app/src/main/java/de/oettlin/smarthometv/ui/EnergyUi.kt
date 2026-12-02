@@ -1,0 +1,201 @@
+package de.oettlin.smarthometv.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BatteryChargingFull
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.SolarPower
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Today
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Text
+import de.oettlin.smarthometv.anker.AnkerState
+import de.oettlin.smarthometv.tibber.TibberPrice
+import de.oettlin.smarthometv.tibber.TibberState
+import java.time.OffsetDateTime
+import java.util.Locale
+
+private val Green = Color(0xFF34C759)
+private val Orange = Color(0xFFFF9F0A)
+
+fun levelName(level: String) = when (level) {
+    "VERY_CHEAP" -> "sehr günstig"
+    "CHEAP" -> "günstig"
+    "NORMAL" -> "normal"
+    "EXPENSIVE" -> "teuer"
+    "VERY_EXPENSIVE" -> "sehr teuer"
+    else -> ""
+}
+
+private fun levelColor(level: String) = when (level) {
+    "VERY_CHEAP", "CHEAP" -> Green
+    "EXPENSIVE" -> Orange
+    "VERY_EXPENSIVE" -> BS.Warn
+    else -> BS.Accent
+}
+
+fun cents(eur: Double) = String.format(Locale.GERMANY, "%.1f ct", eur * 100)
+fun watts(w: Double) = if (kotlin.math.abs(w) >= 1000) String.format(Locale.GERMANY, "%.2f kW", w / 1000) else "${w.toInt()} W"
+
+/** Kurztext für Kopfzeile und spätere Best-Seat-Anzeige. */
+fun priceSummary(t: TibberState): String? = t.current?.let { "${cents(it.total)} · ${levelName(it.level)}" }
+
+@Composable
+fun TibberTiles(t: TibberState, onOpen: () -> Unit, onSettings: () -> Unit) {
+    if (!t.configured) {
+        AccessoryTile(Icons.Rounded.Bolt, Orange, "Tibber", "Einrichten", on = false, onClick = onSettings)
+        return
+    }
+    val cur = t.current
+    AccessoryTile(
+        Icons.Rounded.Bolt, cur?.let { levelColor(it.level) } ?: Orange, "Strompreis",
+        cur?.let { "${cents(it.total)} · ${levelName(it.level)}" } ?: (t.error ?: "Lade …"),
+        on = cur?.level in setOf("VERY_CHEAP", "CHEAP"), onClick = onOpen,
+    )
+    if (t.liveEnabled) {
+        val prod = t.powerProduction ?: 0.0
+        AccessoryTile(
+            Icons.Rounded.Speed, BS.Accent, if (prod > 0) "Einspeisung" else "Verbrauch jetzt",
+            when { prod > 0 -> watts(prod); t.power != null -> watts(t.power); else -> "Warte auf Pulse …" },
+            on = false, onClick = onOpen,
+        )
+        if (t.consumptionToday != null) {
+            AccessoryTile(
+                Icons.Rounded.Today, BS.Accent, "Heute",
+                String.format(Locale.GERMANY, "%.1f kWh", t.consumptionToday) +
+                    (t.costToday?.let { String.format(Locale.GERMANY, " · %.2f €", it) } ?: ""),
+                on = false, onClick = onOpen,
+            )
+        }
+    }
+}
+
+@Composable
+fun TibberDialog(t: TibberState, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.width(820.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text("Strompreis", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text(listOfNotNull(t.homeName, t.current?.let { "jetzt ${cents(it.total)} (${levelName(it.level)})" }).joinToString(" · "),
+                fontSize = 15.sp, color = BS.TextDim)
+            if (t.prices.isNotEmpty()) PriceChart(t.prices, Modifier.fillMaxWidth().height(220.dp))
+            t.cheapestAhead?.let {
+                Text("Am günstigsten: ${it.startsAt.toLocalTime().toString().take(5)} Uhr" +
+                    (if (it.startsAt.toLocalDate().isAfter(java.time.LocalDate.now())) " (morgen)" else "") +
+                    " · ${cents(it.total)}", fontSize = 16.sp, color = Green)
+            }
+            if (t.prices.none { it.startsAt.toLocalDate().isAfter(java.time.LocalDate.now()) })
+                Text("Die Preise für morgen kommen meist am frühen Nachmittag.", fontSize = 14.sp, color = BS.TextDim)
+            if (t.liveEnabled) Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                t.power?.let { Stat2("Bezug", watts(it)) }
+                t.powerProduction?.takeIf { it > 0 }?.let { Stat2("Einspeisung", watts(it)) }
+                t.consumptionToday?.let { Stat2("Heute", String.format(Locale.GERMANY, "%.1f kWh", it)) }
+                t.costToday?.let { Stat2("Kosten heute", String.format(Locale.GERMANY, "%.2f €", it)) }
+            }
+            t.error?.let { Text(it, fontSize = 14.sp, color = BS.Warn) }
+        }
+    }
+}
+
+@Composable
+private fun Stat2(label: String, value: String) {
+    Column {
+        Text(label, fontSize = 14.sp, color = BS.TextDim)
+        Text(value, fontSize = 28.sp, fontWeight = FontWeight.Light, color = BS.Text)
+    }
+}
+
+/** Balken je Abschnitt; der aktuelle ist hell, Farbe nach Preisstufe. Stundenlinien alle 6 Stunden. */
+@Composable
+private fun PriceChart(prices: List<TibberPrice>, modifier: Modifier) {
+    val now = OffsetDateTime.now()
+    val max = (prices.maxOf { it.total } * 1.1).coerceAtLeast(0.01)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Canvas(modifier) {
+            val n = prices.size
+            val w = size.width / n
+            prices.forEachIndexed { i, p ->
+                val h = (p.total / max * size.height).toFloat()
+                val isNow = !p.startsAt.isAfter(now) && (i == n - 1 || prices[i + 1].startsAt.isAfter(now))
+                val c = levelColor(p.level)
+                drawRoundRect(
+                    if (isNow) Color.White else c.copy(alpha = if (p.startsAt.isBefore(now) && !isNow) 0.35f else 0.85f),
+                    Offset(i * w + w * 0.12f, size.height - h), Size(w * 0.76f, h), CornerRadius(3f, 3f),
+                )
+                if (p.startsAt.minute == 0 && p.startsAt.hour % 6 == 0) {
+                    drawLine(Color.White.copy(alpha = 0.12f), Offset(i * w, 0f), Offset(i * w, size.height), 1f)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            val first = prices.first().startsAt
+            Text("${first.toLocalDate().dayOfMonth}.${first.toLocalDate().monthValue}. 0 Uhr", fontSize = 12.sp, color = BS.TextDim)
+            Text("max ${cents(prices.maxOf { it.total })} · min ${cents(prices.minOf { it.total })}", fontSize = 12.sp, color = BS.TextDim)
+            Text("${prices.last().startsAt.toLocalTime().toString().take(5)} Uhr", fontSize = 12.sp, color = BS.TextDim)
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Anker
+
+@Composable
+fun AnkerTiles(a: AnkerState, onOpen: () -> Unit, onSettings: () -> Unit) {
+    if (!a.configured) {
+        AccessoryTile(Icons.Rounded.SolarPower, Orange, "Anker SOLIX", "Einrichten", on = false, onClick = onSettings)
+        return
+    }
+    if (a.updated == 0L) {
+        AccessoryTile(Icons.Rounded.SolarPower, Orange, "Anker SOLIX", a.error ?: "Verbinde …", on = false, warn = a.error != null, onClick = onOpen)
+        return
+    }
+    AccessoryTile(Icons.Rounded.SolarPower, Orange, "Solar", a.solarPower?.let { watts(it) } ?: "–",
+        on = (a.solarPower ?: 0.0) > 5, onClick = onOpen)
+    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", a.batterySoc?.let { "${it.toInt()} %" } ?: "–",
+        on = false, onClick = onOpen)
+    AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, onClick = onOpen)
+    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it), on = false, onClick = onOpen) }
+}
+
+@Composable
+fun AnkerDialog(a: AnkerState, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.width(720.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(a.siteName ?: "Anker SOLIX", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text(if (a.updated > 0) "Stand ${java.text.SimpleDateFormat("HH:mm", Locale.GERMANY).format(a.updated)} · die Anlage meldet etwa minütlich"
+                 else "Noch keine Daten", fontSize = 15.sp, color = BS.TextDim)
+            Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                a.solarPower?.let { Stat2("Solar", watts(it)) }
+                a.batterySoc?.let { Stat2("Akku", "${it.toInt()} %") }
+                a.outputPower?.let { Stat2("Ausgang", watts(it)) }
+                a.homeLoad?.let { Stat2("Haus", watts(it)) }
+                a.gridPower?.let { Stat2("Netz", watts(it)) }
+            }
+            a.error?.let { Text(it, fontSize = 14.sp, color = BS.Warn) }
+        }
+    }
+}
