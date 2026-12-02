@@ -37,6 +37,8 @@ data class AnkerState(
     val outputPower: Double? = null,    // W ins Haus / Netz
     val homeLoad: Double? = null,       // W Hausverbrauch (wenn Smart Meter/Plug vorhanden)
     val gridPower: Double? = null,      // W Netz (Smart Meter), + Bezug / − Einspeisung
+    val batteryCharge: Double? = null,  // W, mit denen der Akku gerade lädt
+    val batteryDischarge: Double? = null, // W, mit denen der Akku gerade entlädt
     val updated: Long = 0,
     val rawKeys: String = "",           // für die Fehlersuche: welche Felder kamen an
     val error: String? = null,
@@ -141,18 +143,32 @@ class AnkerController(private val prefs: Prefs, private val scope: CoroutineScop
         if (soc != null && soc <= 1.0) soc *= 100 // manche Felder liefern einen Anteil 0..1
         val output = num(sb, "total_output_power") ?: num(bank, "output_power")
         val homeLoad = num(info, "home_load_power") ?: num(info.optJSONObject("smart_plug_info"), "total_power")
-        val grid = num(info.optJSONObject("grid_info"), "grid_power") ?: num(info.optJSONObject("smartmeter_info"), "grid_to_home_power")
+        val gi = info.optJSONObject("grid_info")
+        val toHome = num(gi, "grid_to_home_power")
+        val toGrid = num(gi, "photovoltaic_to_grid_power")
+        val grid = if (toHome != null || toGrid != null) (toHome ?: 0.0) - (toGrid ?: 0.0) else num(gi, "grid_power")
+        val charge = num(sb, "total_charging_power")
+        val discharge = num(sb, "battery_discharge_power")
         update {
             it.copy(
                 siteName = site.optString("site_name").ifBlank { info.optJSONObject("home_info")?.optString("home_name") ?: "Anlage" },
                 solarPower = solar, batterySoc = soc, outputPower = output, homeLoad = homeLoad, gridPower = grid,
+                batteryCharge = charge, batteryDischarge = discharge,
                 updated = System.currentTimeMillis(),
-                rawKeys = info.keys().asSequence().toList().joinToString(", ") +
-                    (sb?.let { s -> " | solarbank_info: " + s.keys().asSequence().joinToString(", ") } ?: ""),
+                rawKeys = scalars(sb, "solarbank_info") + " | " + scalars(info.optJSONObject("grid_info"), "grid_info") +
+                    " | home_load_power=${info.opt("home_load_power")} other_loads_power=${info.opt("other_loads_power")}" +
+                    " total_output_power_v2=${info.opt("total_output_power_v2")} grid_connected_power_v2=${info.opt("grid_connected_power_v2")}",
                 error = null,
             )
         }
     }
+
+    /** Einfache Werte eines Objekts als "a=1 b=2" (für die Fehlersuche in den Einstellungen). */
+    private fun scalars(o: JSONObject?, name: String): String = o?.let { j ->
+        "$name: " + j.keys().asSequence().mapNotNull { k ->
+            when (val v = j.opt(k)) { is Number, is String, is Boolean -> "$k=$v"; else -> null }
+        }.joinToString(" ")
+    } ?: "$name: –"
 
     private fun num(o: JSONObject?, key: String): Double? {
         val v = o?.opt(key) ?: return null

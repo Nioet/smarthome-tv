@@ -172,10 +172,25 @@ fun AnkerTiles(a: AnkerState, onOpen: () -> Unit, onSettings: () -> Unit) {
     }
     AccessoryTile(Icons.Rounded.SolarPower, Orange, "Solar", a.solarPower?.let { watts(it) } ?: "–",
         on = (a.solarPower ?: 0.0) > 5, onClick = onOpen)
-    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", a.batterySoc?.let { "${it.toInt()} %" } ?: "–",
-        on = false, onClick = onOpen)
+    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false, onClick = onOpen)
     AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, onClick = onOpen)
-    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it), on = false, onClick = onOpen) }
+    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it) + gridText(a), on = false, onClick = onOpen) }
+}
+
+/** "94 % · lädt 300 W" bzw. "entlädt 120 W". */
+fun batteryText(a: AnkerState): String {
+    val soc = a.batterySoc?.let { "${it.toInt()} %" } ?: "–"
+    return when {
+        (a.batteryCharge ?: 0.0) > 5 -> "$soc · lädt ${watts(a.batteryCharge!!)}"
+        (a.batteryDischarge ?: 0.0) > 5 -> "$soc · entlädt ${watts(a.batteryDischarge!!)}"
+        else -> soc
+    }
+}
+
+/** Netz zum Hausverbrauch: " · Netz 493 W" bzw. " · speist 200 W ein". */
+private fun gridText(a: AnkerState): String {
+    val g = a.gridPower ?: return ""
+    return when { g > 5 -> " · Netz ${watts(g)}"; g < -5 -> " · speist ${watts(-g)} ein"; else -> "" }
 }
 
 @Composable
@@ -193,7 +208,11 @@ fun AnkerDialog(a: AnkerState, onDismiss: () -> Unit) {
                 a.batterySoc?.let { Stat2("Akku", "${it.toInt()} %") }
                 a.outputPower?.let { Stat2("Ausgang", watts(it)) }
                 a.homeLoad?.let { Stat2("Haus", watts(it)) }
-                a.gridPower?.let { Stat2("Netz", watts(it)) }
+                a.gridPower?.let { Stat2(if (it < 0) "Einspeisung" else "Netzbezug", watts(kotlin.math.abs(it))) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(36.dp)) {
+                a.batteryCharge?.takeIf { it > 0 }?.let { Stat2("Akku lädt", watts(it)) }
+                a.batteryDischarge?.takeIf { it > 0 }?.let { Stat2("Akku entlädt", watts(it)) }
             }
             a.error?.let { Text(it, fontSize = 14.sp, color = BS.Warn) }
         }
