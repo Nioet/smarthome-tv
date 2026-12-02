@@ -1,6 +1,7 @@
 package de.oettlin.smarthometv.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -37,6 +38,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
@@ -93,17 +95,12 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background))),
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 40.dp, vertical = 26.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
-        ) {
+        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 if (modules.comfee) {
                     Section("Luftentfeuchter") {
                         ComfeeTiles(comfee, firstTile, onOpenSettings,
@@ -143,15 +140,12 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                         }
                     }
                 }
-            }
-            if (modules.tibber || modules.anker) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(28.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    if (modules.tibber) Section("Strom") { TibberTiles(tibber, { detail = Detail.Tibber }, onOpenSettings) }
-                    if (modules.anker) Section(anker.siteName ?: "Solar") { AnkerTiles(anker, { detail = Detail.Anker }, onOpenSettings) }
-                }
+                if (modules.tibber) Section("Strom") { TibberTiles(tibber, { detail = Detail.Tibber }, onOpenSettings) }
+                if (modules.anker) Section(anker.siteName ?: "Solar") { AnkerTiles(anker, { detail = Detail.Anker }, onOpenSettings) }
             }
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
+        }
         }
 
         when (val d = detail) {
@@ -214,13 +208,47 @@ private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
     }
 }
 
-/** Raum-Überschrift mit einer waagerechten Reihe Kacheln. */
+/** Raum als eigene, leicht abgehobene Fläche (wie in Apple Home): Überschrift und eine Reihe Kacheln. */
 @Composable
 private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = BS.Text)
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp), content = tiles)
+    Column(
+        Modifier
+            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(24.dp))
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(24.dp))
+            .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.Text, modifier = Modifier.padding(start = 4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
+}
+
+/**
+ * Passt den Inhalt immer ganz auf den Bildschirm: Ist er zu hoch, wird er verkleinert und dabei
+ * entsprechend breiter umbrochen (mehr Räume nebeneinander). Kein Scrollen auf der Startseite.
+ */
+@Composable
+private fun FitToScreen(modifier: Modifier, content: @Composable () -> Unit) {
+    var scale by remember { mutableStateOf(1f) }
+    Box(modifier.layout { measurable, constraints ->
+        val maxW = constraints.maxWidth
+        val maxH = constraints.maxHeight
+        val p = measurable.measure(androidx.compose.ui.unit.Constraints(maxWidth = (maxW / scale).toInt()))
+        val needed = p.height * scale
+        // Für den nächsten Durchlauf anpassen (läuft in 1–3 Schritten ein)
+        val target = when {
+            needed > maxH + 1 -> scale * maxH / needed * 0.98f
+            scale < 1f && needed < maxH * 0.85f -> (scale * maxH / needed * 0.95f).coerceAtMost(1f)
+            else -> scale
+        }.coerceIn(0.55f, 1f)
+        if (kotlin.math.abs(target - scale) > 0.005f) scale = target
+        layout(maxW, maxH) {
+            p.placeRelativeWithLayer(0, 0) {
+                scaleX = scale; scaleY = scale
+                transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
+            }
+        }
+    }) { content() }
 }
 
 /** Noch nichts eingerichtet: Hinweis mit Weg zu den Einstellungen. */
