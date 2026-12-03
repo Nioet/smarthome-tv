@@ -28,6 +28,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import de.oettlin.smarthometv.service.BackgroundAccess
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -85,10 +88,23 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val bridge by BridgeService.status.collectAsStateWithLifecycle()
     var comfeeMsg by remember { mutableStateOf("") }
     var homekitMsg by remember { mutableStateOf("") }
+    var hueMsg by remember { mutableStateOf("") }
+
+    var bgAllowed by remember { mutableStateOf(BackgroundAccess.isAllowed(context)) }
+    var bgMsg by remember { mutableStateOf("") }
+    var bgBusy by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) bgAllowed = BackgroundAccess.isAllowed(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
-    var hueMsg by remember { mutableStateOf("") }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
         Column(
@@ -107,10 +123,18 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             ToggleRow("Hue nutzen", modules.hue, modifier = Modifier.focusRequester(first)) { prefs.hueEnabled = it; app.applyModules() }
             if (modules.hue) {
                 EditRow("IP der Bridge", hueIp) { hueIp = it }
+                ActionRow("Bridge suchen") {
+                    hueMsg = "Suche …"
+                    app.hue.discover { found ->
+                        if (found != null) { hueIp = found; prefs.hueIp = found; hueMsg = "Gefunden: $found" }
+                        else hueMsg = "Keine Bridge gefunden – IP von Hand eintragen"
+                    }
+                }
                 ActionRow(if (hue.configured) "Neu koppeln" else "Koppeln (erst Knopf auf der Bridge drücken)") {
                     prefs.hueIp = hueIp
                     app.hue.pair()
                 }
+                Note(hueMsg.ifBlank { null })
                 Note(hue.pairingHint ?: if (hue.configured) "Gekoppelt · ${hue.lights.size} Geräte" else null)
                 Note("Hue verbindet sich selbst mit Apple Home, deshalb nicht über diese App.")
             }
@@ -123,18 +147,10 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 EditRow("Geräte-ID", id) { id = it }
                 EditRow("Token", token, secret = true) { token = it }
                 EditRow("Key", key, secret = true) { key = it }
-                ActionRow("Bridge suchen") {
-                    hueMsg = "Suche …"
-                    app.hue.discover { found ->
-                        if (found != null) { hueIp = found; prefs.hueIp = found; hueMsg = "Gefunden: $found" }
-                        else hueMsg = "Keine Bridge gefunden – IP von Hand eintragen"
-                    }
-                }
                 ActionRow("Speichern & verbinden") {
                     prefs.comfeeIp = ip; prefs.comfeeId = id; prefs.comfeeToken = token; prefs.comfeeKey = key
                     app.applyModules()
                     comfeeMsg = "Gespeichert – verbinde …"
-                Note(hueMsg.ifBlank { null })
                 }
                 if (modules.homekit) ToggleRow("In Apple Home zeigen", comfeeHk) {
                     comfeeHk = it; prefs.comfeeHomeKit = it; BridgeService.restart(context)
@@ -218,8 +234,25 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Nur Geräte mit „In Apple Home zeigen“ erscheinen dort. In der Home-App: + → Gerät hinzufügen → Weitere Optionen → „Smarthome TV“.")
                 Note(homekitMsg.ifBlank { null })
             }
+
+            // ---------------- Background access
+            Header("Hintergrund")
+            InfoRow("Akku-Ausnahme", if (bgAllowed) "Erlaubt ✓" else "Nicht erlaubt")
+            if (!bgAllowed) {
+                ActionRow(if (bgBusy) "Verbinde …" else "Hintergrund erlauben", enabled = !bgBusy) {
+                    bgBusy = true
+                    scope.launch {
+                        val err = BackgroundAccess.grant(context)
+                        bgAllowed = BackgroundAccess.isAllowed(context)
+                        bgMsg = err?.let { "$it Alternativ am Computer: ${BackgroundAccess.adbHint(context)}" } ?: ""
+                        bgBusy = false
+                    }
+                }
+                Note(bgMsg.ifBlank { null }, warn = true)
+            }
             Spacer(Modifier.height(20.dp))
         }
+        if (hc.login != null) HomeConnectLoginDialog(hc) { }
     }
 }
 
@@ -252,7 +285,6 @@ private fun RowSurface(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) { content(false) }
-        if (hc.login != null) HomeConnectLoginDialog(hc) { }
 }
 
 @Composable
