@@ -46,6 +46,7 @@ object Backup {
     private fun export(context: Context): JSONObject {
         val prefs = JSONObject()
         for ((k, v) in App.instance.prefs.raw.all) {
+            if (k == PinLock.KEY) continue // the PIN never leaves the device
             val item = JSONObject()
             when (v) {
                 is Boolean -> item.put("b", v)
@@ -62,9 +63,13 @@ object Backup {
     }
 
     private fun apply(context: Context, prefs: JSONObject): Int {
-        val ed = App.instance.prefs.raw.edit().clear()
+        val raw = App.instance.prefs.raw
+        val pinHash = raw.getString(PinLock.KEY, null)
+        val ed = raw.edit().clear()
+        if (pinHash != null) ed.putString(PinLock.KEY, pinHash)
         var n = 0
         for (k in prefs.keys()) {
+            if (k == PinLock.KEY) continue
             val it = prefs.getJSONObject(k)
             when {
                 it.has("b") -> ed.putBoolean(k, it.getBoolean("b"))

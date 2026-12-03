@@ -38,12 +38,16 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.darkColorScheme
 import de.oettlin.smarthometv.App
+import de.oettlin.smarthometv.PinLock
 import de.oettlin.smarthometv.service.BackgroundAccess
 
 class MainActivity : ComponentActivity() {
 
     /** "home" oder "settings"; auf Activity-Ebene, damit die Menütaste umschalten kann. */
     private val screen = mutableStateOf("home")
+
+    /** True after the PIN was entered; reset whenever the dashboard is shown. */
+    private val pinUnlocked = mutableStateOf(false)
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
@@ -87,9 +91,14 @@ class MainActivity : ComponentActivity() {
                     when (screen.value) {
                         "settings" -> {
                             BackHandler { screen.value = "home" }
-                            SettingsScreen(app, onBack = { screen.value = "home" })
+                            if (PinLock.isSet(app.prefs) && !pinUnlocked.value) {
+                                PinGate(app, onUnlocked = { pinUnlocked.value = true }, onCancel = { screen.value = "home" })
+                            } else SettingsScreen(app, onBack = { screen.value = "home" })
                         }
-                        else -> DashboardScreen(app, onOpenSettings = { screen.value = "settings" })
+                        else -> {
+                            pinUnlocked.value = false
+                            DashboardScreen(app, onOpenSettings = { screen.value = "settings" })
+                        }
                     }
                 }
             }
