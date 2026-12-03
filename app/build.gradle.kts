@@ -68,6 +68,7 @@ dependencies {
     // WebSocket für Tibber Pulse (Live-Werte)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
+    implementation("dev.mobile:dadb:1.2.10")
 
     // HomeKit Accessory Protocol (Brücke für Apple Home).
     // Falls Gradle die Version nicht findet: neueste 2.0.x von Maven Central nehmen.

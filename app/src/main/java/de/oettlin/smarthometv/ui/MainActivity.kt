@@ -7,6 +7,26 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.tv.material3.Text
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -18,11 +38,16 @@ import androidx.tv.material3.Surface
 import androidx.tv.material3.SurfaceDefaults
 import androidx.tv.material3.darkColorScheme
 import de.oettlin.smarthometv.App
+import de.oettlin.smarthometv.PinLock
+import de.oettlin.smarthometv.service.BackgroundAccess
 
 class MainActivity : ComponentActivity() {
 
     /** "home" oder "settings"; auf Activity-Ebene, damit die Menütaste umschalten kann. */
     private val screen = mutableStateOf("home")
+
+    /** True after the PIN was entered; reset whenever the dashboard is shown. */
+    private val pinUnlocked = mutableStateOf(false)
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_MENU || keyCode == KeyEvent.KEYCODE_SETTINGS) {
@@ -30,6 +55,16 @@ class MainActivity : ComponentActivity() {
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    /** Background-access prompt at startup; re-evaluated in onResume after the system screen. */
+    private val showBgPrompt = mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        val app = application as App
+        if (BackgroundAccess.isAllowed(this)) showBgPrompt.value = false
+        else if (!app.prefs.backgroundPromptDismissed) showBgPrompt.value = true
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,12 +78,27 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     colors = SurfaceDefaults.colors(containerColor = Colors.background),
                 ) {
+                    if (showBgPrompt.value) BackgroundPrompt(
+                        onAllow = {
+                            showBgPrompt.value = false
+                            lifecycleScope.launch {
+                                BackgroundAccess.grant(this@MainActivity)
+                                if (!BackgroundAccess.isAllowed(this@MainActivity)) app.prefs.backgroundPromptDismissed = true
+                            }
+                        },
+                        onLater = { app.prefs.backgroundPromptDismissed = true; showBgPrompt.value = false },
+                    )
                     when (screen.value) {
                         "settings" -> {
                             BackHandler { screen.value = "home" }
-                            SettingsScreen(app, onBack = { screen.value = "home" })
+                            if (PinLock.isSet(app.prefs) && !pinUnlocked.value) {
+                                PinGate(app, onUnlocked = { pinUnlocked.value = true }, onCancel = { screen.value = "home" })
+                            } else SettingsScreen(app, onBack = { screen.value = "home" })
                         }
-                        else -> DashboardScreen(app, onOpenSettings = { screen.value = "settings" })
+                        else -> {
+                            pinUnlocked.value = false
+                            DashboardScreen(app, onOpenSettings = { screen.value = "settings" })
+                        }
                     }
                 }
             }
@@ -66,5 +116,28 @@ class MainActivity : ComponentActivity() {
             onSurfaceVariant = Color(0xFFA9B4BA),
             error = Color(0xFFFF8A80),
         )
+    }
+}
+
+@androidx.compose.runtime.Composable
+private fun BackgroundPrompt(onAllow: () -> Unit, onLater: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
+    Dialog(onDismissRequest = onLater, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            Text("Im Hintergrund laufen?", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text(
+                "Damit die Apple-Home-Brücke und die Meldungen auch bei geschlossener App weiterlaufen, " +
+                    "braucht Smarthome TV eine Ausnahme von der Akku-Optimierung.",
+                fontSize = 16.sp, color = BS.TextDim,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChipButton("Erlauben", selected = true, modifier = Modifier.focusRequester(focus)) { onAllow() }
+                ChipButton("Später", selected = false) { onLater() }
+            }
+        }
     }
 }

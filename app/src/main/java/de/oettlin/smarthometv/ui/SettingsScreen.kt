@@ -28,6 +28,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import de.oettlin.smarthometv.service.BackgroundAccess
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,6 +57,7 @@ import androidx.tv.material3.ClickableSurfaceDefaults
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import de.oettlin.smarthometv.App
+import de.oettlin.smarthometv.PinLock
 import de.oettlin.smarthometv.homekit.PrefsAuthInfo
 import de.oettlin.smarthometv.service.BridgeService
 import kotlinx.coroutines.delay
@@ -85,6 +89,26 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val bridge by BridgeService.status.collectAsStateWithLifecycle()
     var comfeeMsg by remember { mutableStateOf("") }
     var homekitMsg by remember { mutableStateOf("") }
+    var hueMsg by remember { mutableStateOf("") }
+    var pinFlow by remember { mutableStateOf("") }   // "", "new", "old-change", "old-remove"
+    var pinFirst by remember { mutableStateOf("") }
+    var pinMsg by remember { mutableStateOf("") }
+    var bkPassword by remember { mutableStateOf("") }
+    var bkMsg by remember { mutableStateOf("") }
+    var bkBusy by remember { mutableStateOf(false) }
+
+    var bgAllowed by remember { mutableStateOf(BackgroundAccess.isAllowed(context)) }
+    var bgMsg by remember { mutableStateOf("") }
+    var bgBusy by remember { mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_RESUME) bgAllowed = BackgroundAccess.isAllowed(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(obs)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
+    }
 
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
@@ -106,10 +130,18 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             ToggleRow("Hue nutzen", modules.hue, modifier = Modifier.focusRequester(first)) { prefs.hueEnabled = it; app.applyModules() }
             if (modules.hue) {
                 EditRow("IP der Bridge", hueIp) { hueIp = it }
+                ActionRow("Bridge suchen") {
+                    hueMsg = "Suche …"
+                    app.hue.discover { found ->
+                        if (found != null) { hueIp = found; prefs.hueIp = found; hueMsg = "Gefunden: $found" }
+                        else hueMsg = "Keine Bridge gefunden – IP von Hand eintragen"
+                    }
+                }
                 ActionRow(if (hue.configured) "Neu koppeln" else "Koppeln (erst Knopf auf der Bridge drücken)") {
                     prefs.hueIp = hueIp
                     app.hue.pair()
                 }
+                Note(hueMsg.ifBlank { null })
                 Note(hue.pairingHint ?: if (hue.configured) "Gekoppelt · ${hue.lights.size} Geräte" else null)
                 Note("Hue verbindet sich selbst mit Apple Home, deshalb nicht über diese App.")
             }
@@ -209,8 +241,75 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Nur Geräte mit „In Apple Home zeigen“ erscheinen dort. In der Home-App: + → Gerät hinzufügen → Weitere Optionen → „Smarthome TV“.")
                 Note(homekitMsg.ifBlank { null })
             }
+
+            // ---------------- Security (PIN)
+            Header("Sicherheit")
+            if (!PinLock.isSet(prefs)) {
+                ActionRow("PIN für Einstellungen festlegen") { pinFirst = ""; pinFlow = "new" }
+            } else {
+                ActionRow("PIN ändern") { pinFlow = "old-change" }
+                ActionRow("PIN entfernen") { pinFlow = "old-remove" }
+            }
+            Note(pinMsg.ifBlank { "Schützt nur die Oberfläche. Wer adb-Zugriff auf den TV hat, kommt trotzdem an die Daten. PIN vergessen: App-Daten löschen." })
+
+            // ---------------- Backup
+            Header("Backup")
+            EditRow("Passwort", bkPassword, secret = true) { bkPassword = it }
+            ActionRow(if (bkBusy) "Bitte warten …" else "Backup erstellen", enabled = !bkBusy && bkPassword.length >= 6) {
+                bkBusy = true; bkMsg = "Schreibe Backup …"
+                scope.launch {
+                    bkMsg = try { de.oettlin.smarthometv.Backup.save(context, bkPassword) } catch (e: Exception) { e.message ?: "Fehler" }
+                    bkBusy = false
+                }
+            }
+            ActionRow(if (bkBusy) "Bitte warten …" else "Backup wiederherstellen", enabled = !bkBusy && bkPassword.length >= 6) {
+                bkBusy = true; bkMsg = "Lese Backup …"
+                scope.launch {
+                    bkMsg = try {
+                        de.oettlin.smarthometv.Backup.restore(context, bkPassword).also {
+                            hueIp = prefs.hueIp; hcId = prefs.hcClientId; hcSecret = prefs.hcClientSecret
+                            ip = prefs.comfeeIp; id = prefs.comfeeId; token = prefs.comfeeToken; key = prefs.comfeeKey
+                            comfeeHk = prefs.comfeeHomeKit; hcHk = prefs.hcHomeKit
+                            app.homeConnect.reconfigure(); app.applyModules(); BridgeService.restart(context)
+                        }
+                    } catch (e: Exception) { e.message ?: "Fehler" }
+                    bkBusy = false
+                }
+            }
+            Note(bkMsg.ifBlank { "Passwort mindestens 6 Zeichen. Die Datei liegt in Download und enthält alle Zugangsdaten, verschlüsselt. Passwort nicht vergessen." })
+
+            // ---------------- Background access
+            Header("Hintergrund")
+            InfoRow("Akku-Ausnahme", if (bgAllowed) "Erlaubt ✓" else "Nicht erlaubt")
+            if (!bgAllowed) {
+                ActionRow(if (bgBusy) "Verbinde …" else "Hintergrund erlauben", enabled = !bgBusy) {
+                    bgBusy = true
+                    scope.launch {
+                        val err = BackgroundAccess.grant(context)
+                        bgAllowed = BackgroundAccess.isAllowed(context)
+                        bgMsg = err?.let { "$it Alternativ am Computer: ${BackgroundAccess.adbHint(context)}" } ?: ""
+                        bgBusy = false
+                    }
+                }
+                Note(bgMsg.ifBlank { null }, warn = true)
+            }
             Spacer(Modifier.height(20.dp))
         }
+        when (pinFlow) {
+            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }) { pin ->
+                if (PinLock.verify(prefs, pin)) {
+                    if (pinFlow == "old-remove") { PinLock.clear(prefs); pinMsg = "PIN entfernt"; pinFlow = "" }
+                    else { pinFirst = ""; pinFlow = "new" }
+                    null
+                } else PinLock.lockLeftSec().let { if (it > 0) "Gesperrt für $it s" else "Falscher PIN" }
+            }
+            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.MIN} bis ${PinLock.MAX} Ziffern", { pinFlow = "" }) { pin ->
+                if (pinFirst.isEmpty()) { pinFirst = pin; null }
+                else if (pin == pinFirst) { PinLock.set(prefs, pin); pinMsg = "PIN gesetzt"; pinFlow = ""; pinFirst = ""; null }
+                else { pinFirst = ""; "Stimmt nicht überein – neu beginnen" }
+            }
+        }
+        if (hc.login != null) HomeConnectLoginDialog(hc) { }
     }
 }
 

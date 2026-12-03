@@ -100,4 +100,9 @@ class Prefs(context: Context) {
     var homekitEnabled: Boolean
         get() = raw.getBoolean("homekit_enabled", raw.all.keys.any { it.startsWith("hap_user_") })
         set(v) = raw.edit().putBoolean("homekit_enabled", v).apply()
+
+    /** True once the user chose "Later" on the background-access prompt at startup. */
+    var backgroundPromptDismissed: Boolean
+        get() = raw.getBoolean("background_prompt_dismissed", false)
+        set(v) = raw.edit().putBoolean("background_prompt_dismissed", v).apply()
 }
