@@ -88,6 +88,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
+    var hueMsg by remember { mutableStateOf("") }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
         Column(
@@ -122,10 +123,18 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 EditRow("Geräte-ID", id) { id = it }
                 EditRow("Token", token, secret = true) { token = it }
                 EditRow("Key", key, secret = true) { key = it }
+                ActionRow("Bridge suchen") {
+                    hueMsg = "Suche …"
+                    app.hue.discover { found ->
+                        if (found != null) { hueIp = found; prefs.hueIp = found; hueMsg = "Gefunden: $found" }
+                        else hueMsg = "Keine Bridge gefunden – IP von Hand eintragen"
+                    }
+                }
                 ActionRow("Speichern & verbinden") {
                     prefs.comfeeIp = ip; prefs.comfeeId = id; prefs.comfeeToken = token; prefs.comfeeKey = key
                     app.applyModules()
                     comfeeMsg = "Gespeichert – verbinde …"
+                Note(hueMsg.ifBlank { null })
                 }
                 if (modules.homekit) ToggleRow("In Apple Home zeigen", comfeeHk) {
                     comfeeHk = it; prefs.comfeeHomeKit = it; BridgeService.restart(context)
@@ -243,6 +252,7 @@ private fun RowSurface(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) { content(false) }
+        if (hc.login != null) HomeConnectLoginDialog(hc) { }
 }
 
 @Composable

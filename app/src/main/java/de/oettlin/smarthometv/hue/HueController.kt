@@ -158,8 +158,22 @@ class HueController(private val prefs: Prefs, private val scope: CoroutineScope)
         }
     }
 
+    /** Bridge Pro redirects http to https (301); try https first, then plain http for old bridges. */
     private fun http(method: String, url: String, body: String?): String {
+        if (!url.startsWith("http://")) return httpOnce(method, url, body)
+        return try {
+            httpOnce(method, "https://" + url.removePrefix("http://"), body)
+        } catch (e: java.io.IOException) {
+            httpOnce(method, url, body)
+        }
+    }
+
+    private fun httpOnce(method: String, url: String, body: String?): String {
         val c = URL(url).openConnection() as HttpURLConnection
+        if (c is javax.net.ssl.HttpsURLConnection) {
+            c.sslSocketFactory = trustAll.socketFactory
+            c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+        }
         c.requestMethod = method
         c.connectTimeout = 5000
         c.readTimeout = 5000
@@ -169,5 +183,27 @@ class HueController(private val prefs: Prefs, private val scope: CoroutineScope)
             c.outputStream.use { it.write(body.toByteArray()) }
         }
         return c.inputStream.bufferedReader().use { it.readText() }.also { c.disconnect() }
+    }
+
+    private val trustAll: javax.net.ssl.SSLContext by lazy {
+        val tm = object : javax.net.ssl.X509TrustManager {
+            override fun checkClientTrusted(c: Array<java.security.cert.X509Certificate>?, a: String?) {}
+            override fun checkServerTrusted(c: Array<java.security.cert.X509Certificate>?, a: String?) {}
+            override fun getAcceptedIssuers() = arrayOf<java.security.cert.X509Certificate>()
+        }
+        javax.net.ssl.SSLContext.getInstance("TLS").apply { init(null, arrayOf(tm), null) }
+    }
+
+    /** Finds the bridge through Philips' discovery service and stores its IP. */
+    fun discover(onResult: (String?) -> Unit) {
+        scope.launch {
+            val ip = try {
+                val arr = JSONArray(java.net.URL("https://discovery.meethue.com").readText())
+                if (arr.length() > 0) arr.getJSONObject(0).getString("internalipaddress") else null
+            } catch (e: Exception) {
+                Log.w("Hue", "Suche fehlgeschlagen", e); null
+            }
+            onResult(ip)
+        }
     }
 }
