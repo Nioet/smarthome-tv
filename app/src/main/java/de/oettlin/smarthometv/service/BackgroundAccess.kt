@@ -52,6 +52,25 @@ object BackgroundAccess {
         }
     }
 
+    /** Runs one shell command through loopback adb and returns its output. Throws on failure. */
+    suspend fun shell(context: Context, command: String): String = withContext(Dispatchers.IO) {
+        val dir = File(context.filesDir, "adb").apply { mkdirs() }
+        val priv = File(dir, "adbkey")
+        val pub = File(dir, "adbkey.pub")
+        if (!priv.exists() || !pub.exists()) AdbKeyPair.generate(priv, pub)
+        val task = java.util.concurrent.FutureTask {
+            Dadb.create("127.0.0.1", 5555, AdbKeyPair.read(priv, pub)).use { it.shell(command).allOutput }
+        }
+        Thread(task, "adb-shell").apply { isDaemon = true }.start()
+        try {
+            task.get(AUTH_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
+        } catch (e: java.util.concurrent.TimeoutException) {
+            throw java.io.IOException("Keine Freigabe erhalten. Der TV zeigt \"Debugging erlauben?\" nicht an.")
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw java.io.IOException("Keine Verbindung zum Debugging des TVs. (${e.cause?.javaClass?.simpleName})")
+        }
+    }
+
     /** Manual route if the loopback connection is not possible. */
     fun adbHint(context: Context): String =
         "adb shell dumpsys deviceidle whitelist +${context.packageName}"

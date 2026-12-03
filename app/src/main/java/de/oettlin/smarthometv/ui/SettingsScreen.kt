@@ -89,6 +89,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     var comfeeMsg by remember { mutableStateOf("") }
     var homekitMsg by remember { mutableStateOf("") }
     var hueMsg by remember { mutableStateOf("") }
+    var bkPassword by remember { mutableStateOf("") }
+    var bkMsg by remember { mutableStateOf("") }
+    var bkBusy by remember { mutableStateOf(false) }
 
     var bgAllowed by remember { mutableStateOf(BackgroundAccess.isAllowed(context)) }
     var bgMsg by remember { mutableStateOf("") }
@@ -234,6 +237,32 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Nur Geräte mit „In Apple Home zeigen“ erscheinen dort. In der Home-App: + → Gerät hinzufügen → Weitere Optionen → „Smarthome TV“.")
                 Note(homekitMsg.ifBlank { null })
             }
+
+            // ---------------- Backup
+            Header("Backup")
+            EditRow("Passwort", bkPassword, secret = true) { bkPassword = it }
+            ActionRow(if (bkBusy) "Bitte warten …" else "Backup erstellen", enabled = !bkBusy && bkPassword.length >= 6) {
+                bkBusy = true; bkMsg = "Schreibe Backup …"
+                scope.launch {
+                    bkMsg = try { de.oettlin.smarthometv.Backup.save(context, bkPassword) } catch (e: Exception) { e.message ?: "Fehler" }
+                    bkBusy = false
+                }
+            }
+            ActionRow(if (bkBusy) "Bitte warten …" else "Backup wiederherstellen", enabled = !bkBusy && bkPassword.length >= 6) {
+                bkBusy = true; bkMsg = "Lese Backup …"
+                scope.launch {
+                    bkMsg = try {
+                        de.oettlin.smarthometv.Backup.restore(context, bkPassword).also {
+                            hueIp = prefs.hueIp; hcId = prefs.hcClientId; hcSecret = prefs.hcClientSecret
+                            ip = prefs.comfeeIp; id = prefs.comfeeId; token = prefs.comfeeToken; key = prefs.comfeeKey
+                            comfeeHk = prefs.comfeeHomeKit; hcHk = prefs.hcHomeKit
+                            app.homeConnect.reconfigure(); app.applyModules(); BridgeService.restart(context)
+                        }
+                    } catch (e: Exception) { e.message ?: "Fehler" }
+                    bkBusy = false
+                }
+            }
+            Note(bkMsg.ifBlank { "Passwort mindestens 6 Zeichen. Die Datei liegt in Download und enthält alle Zugangsdaten, verschlüsselt. Passwort nicht vergessen." })
 
             // ---------------- Background access
             Header("Hintergrund")
