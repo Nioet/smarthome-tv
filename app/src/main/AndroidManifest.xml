@@ -36,6 +36,12 @@
             </intent-filter>
         </activity>
 
+        <!-- Kurzübersicht (Strom, Akku, Lichter …) zum Lesen für Best Seat, siehe summary/SummaryProvider. -->
+        <provider
+            android:name=".summary.SummaryProvider"
+            android:authorities="de.oettlin.smarthometv.summary"
+            android:exported="true" />
+
         <service
             android:name=".service.BridgeService"
             android:exported="false"

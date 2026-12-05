@@ -11,6 +11,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import de.oettlin.smarthometv.summary.SummaryProvider
 
 /**
  * Hält die Controller als Singletons, damit Oberfläche und
@@ -71,6 +76,20 @@ class App : Application() {
             if (name != null && BridgeService.current?.coffeeName != name) BridgeService.restart(this)
         }
         BridgeService.start(this)
+        watchSummary()
+    }
+
+    /** Best Seat liest die Kurzübersicht: bei Änderungen (höchstens alle 2 s) die Abfrager benachrichtigen. */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun watchSummary() {
+        scope.launch {
+            merge(
+                tibber.state.map { Unit }, anker.state.map { Unit }, hue.state.map { Unit },
+                comfee.state.map { Unit }, homeConnect.state.map { Unit },
+            ).debounce(2000).collect {
+                contentResolver.notifyChange(SummaryProvider.URI, null)
+            }
+        }
     }
 
     companion object {
