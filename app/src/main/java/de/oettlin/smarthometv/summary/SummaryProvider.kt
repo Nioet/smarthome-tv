@@ -68,7 +68,7 @@ class SummaryProvider : ContentProvider() {
             val h = app.hue.state.value
             if (h.configured && h.lights.isNotEmpty()) {
                 val on = h.lights.values.count { it.on && it.reachable && it.kind == de.oettlin.smarthometv.hue.HueKind.LIGHT }
-                out += Item("lights", "Lichter", if (on == 0) "aus" else "$on an", "light")
+                out += Item("lights", "Lichter", if (on == 0) "Lichter aus" else if (on == 1) "1 Licht an" else "$on Lichter an", "light")
             }
 
             val c = app.comfee.state.value
