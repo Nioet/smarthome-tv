@@ -117,12 +117,15 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    val first = remember { FocusRequester() }
+    // Beim Zurück aus einer Unterseite landet der Fokus wieder auf deren Zeile in der Übersicht
+    val rowFocusers = remember { mutableMapOf<String, FocusRequester>() }
+    fun rowFocus(key: String) = rowFocusers.getOrPut(key) { FocusRequester() }
+    var lastPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     // Zurück: von der Unterseite zur Übersicht (auf der Übersicht greift das Zurück der Startseite)
     androidx.activity.compose.BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val pageFocus = remember { FocusRequester() }
-    LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) first.requestFocus() else pageFocus.requestFocus() } }
+    LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) rowFocus(lastPage.ifEmpty { "hue" }).requestFocus() else pageFocus.requestFocus() } }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
         Column(
@@ -140,22 +143,22 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
             if (page.isEmpty()) {
                 Header("Lokal im Heimnetz")
-                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(first)) { page = "hue" }
-                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus") { page = "comfee" }
-                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus") { page = "homee" }
+                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(rowFocus("hue"))) { lastPage = "hue"; page = "hue" }
+                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("comfee"))) { lastPage = "comfee"; page = "comfee" }
+                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("homee"))) { lastPage = "homee"; page = "homee" }
                 Header("Cloud")
-                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "hc" }
-                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus") { page = "tibber" }
-                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus") { page = "anker" }
-                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "roborock" }
+                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("hc"))) { lastPage = "hc"; page = "hc" }
+                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("tibber"))) { lastPage = "tibber"; page = "tibber" }
+                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("anker"))) { lastPage = "anker"; page = "anker" }
+                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("roborock"))) { lastPage = "roborock"; page = "roborock" }
                 Header("Apple Home")
-                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus") { page = "homekit" }
+                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", Modifier.focusRequester(rowFocus("homekit"))) { lastPage = "homekit"; page = "homekit" }
                 Header("Allgemein")
-                PageRow("Räume", "") { page = "rooms" }
-                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus") { page = "pin" }
-                PageRow("Backup", "") { page = "backup" }
-                PageRow("Hintergrund", "") { page = "background" }
-                PageRow("Über Smarthome TV", app.updater.currentVersion) { page = "about" }
+                PageRow("Räume", "", Modifier.focusRequester(rowFocus("rooms"))) { lastPage = "rooms"; page = "rooms" }
+                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus", Modifier.focusRequester(rowFocus("pin"))) { lastPage = "pin"; page = "pin" }
+                PageRow("Backup", "", Modifier.focusRequester(rowFocus("backup"))) { lastPage = "backup"; page = "backup" }
+                PageRow("Hintergrund", "", Modifier.focusRequester(rowFocus("background"))) { lastPage = "background"; page = "background" }
+                PageRow("Über Smarthome TV", app.updater.currentVersion, Modifier.focusRequester(rowFocus("about"))) { lastPage = "about"; page = "about" }
             }
 
             if (page == "hue") {
