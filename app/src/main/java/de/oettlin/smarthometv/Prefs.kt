@@ -69,6 +69,10 @@ class Prefs(context: Context) {
     var hcHaId: String
         get() = raw.getString("hc_ha_id", "") ?: ""
         set(v) = raw.edit().putString("hc_ha_id", v).apply()
+    /** Weggedrückte Kaffee-Meldungen (Ereignis-Schlüssel), bis die Maschine sie selbst aufhebt. */
+    var hcDismissed: Set<String>
+        get() = raw.getStringSet("hc_dismissed", emptySet()) ?: emptySet()
+        set(v) = raw.edit().putStringSet("hc_dismissed", v.toSet()).apply()
     var hcExpiresAt: Long
         get() = raw.getLong("hc_expires", 0L)
         set(v) = raw.edit().putLong("hc_expires", v).apply()

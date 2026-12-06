@@ -41,13 +41,14 @@ data class HcState(
     val progress: Int? = null,
     val alerts: Map<String, String> = emptyMap(), // Ereignis-Schlüssel → EventPresentState
     val alertLevels: Map<String, String> = emptyMap(), // Ereignis-Schlüssel → hint / warning / alert / critical
+    val dismissed: Set<String> = emptySet(),           // vom Nutzer weggedrückt
     val error: String? = null,
     val secretCheck: String? = null, // Ergebnis der Prüfung des Client Secret
 ) {
     val isOn get() = power?.endsWith(".On") == true
     val running get() = operation?.endsWith(".Run") == true
     /** Aktive Meldungen (Wassertank leer usw.). */
-    val activeAlerts get() = alerts.filterValues { it.endsWith(".Present") }.keys.toList()
+    val activeAlerts get() = alerts.filterValues { it.endsWith(".Present") }.keys.filter { it !in dismissed }
     /** Echte Störungen (rot); Hinweise wie "bald entkalken" zählen nicht dazu. */
     val problems get() = activeAlerts.filter { alertLevels[it] != "hint" && !isReminder(it) }
     val hints get() = activeAlerts - problems.toSet()
@@ -61,7 +62,7 @@ data class HcState(
  */
 class HomeConnectController(private val prefs: Prefs, private val scope: CoroutineScope) {
 
-    private val _state = MutableStateFlow(HcState(configured = enabled(), loggedIn = loggedIn()))
+    private val _state = MutableStateFlow(HcState(configured = enabled(), loggedIn = loggedIn(), dismissed = prefs.hcDismissed))
     val state: StateFlow<HcState> = _state.asStateFlow()
     private var job: Job? = null
     /** Wird aufgerufen, wenn das Gerät feststeht oder wechselt (HomeKit-Brücke neu aufbauen). */
@@ -151,6 +152,14 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
         } catch (e: Exception) {
             update { it.copy(secretCheck = "Prüfung fehlgeschlagen: ${e.message}") }
         }
+    }
+
+    /** Alle aktuellen Meldungen wegdrücken. Sie kommen erst wieder, wenn die Maschine sie aufhebt und neu meldet. */
+    fun dismissAlerts() {
+        val now = _state.value.alerts.filterValues { it.endsWith(".Present") }.keys
+        val d = _state.value.dismissed + now
+        prefs.hcDismissed = d
+        update { it.copy(dismissed = d) }
     }
 
     fun logout() {
@@ -318,7 +327,15 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
             key == "BSH.Common.Status.RemoteControlStartAllowed" -> update { it.copy(remoteStart = value == true || v == "true") }
             key == "BSH.Common.Root.ActiveProgram" -> update { it.copy(activeProgram = v?.takeIf { s -> s.isNotBlank() && s != "null" }) }
             key == "BSH.Common.Option.ProgramProgress" -> update { it.copy(progress = (value as? Number)?.toInt()) }
-            ".Event." in key && v != null -> update { it.copy(alerts = it.alerts + (key to v)) }
+            ".Event." in key && v != null -> {
+                // Hebt die Maschine eine weggedrückte Meldung auf, darf sie beim nächsten Mal wieder erscheinen
+                if (!v.endsWith(".Present") && key in _state.value.dismissed) {
+                    val d = _state.value.dismissed - key
+                    prefs.hcDismissed = d
+                    update { it.copy(dismissed = d) }
+                }
+                update { it.copy(alerts = it.alerts + (key to v)) }
+            }
         }
     }
 
