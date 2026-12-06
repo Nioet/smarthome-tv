@@ -1,6 +1,7 @@
 package de.oettlin.smarthometv.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -117,7 +118,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     }
 
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
+    var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    // Zurück: von der Unterseite zur Übersicht (auf der Übersicht greift das Zurück der Startseite)
+    androidx.activity.compose.BackHandler(enabled = page.isNotEmpty()) { page = "" }
+    val pageFocus = remember { FocusRequester() }
+    LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) first.requestFocus() else pageFocus.requestFocus() } }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
         Column(
@@ -125,15 +130,36 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 48.dp, vertical = 30.dp)
-                .widthIn(max = 900.dp),
+                .widthIn(max = 900.dp)
+                .focusRequester(pageFocus)
+                .focusGroup(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Einstellungen", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
-            Text("OK auf einer Zeile zum Ändern · Zurück zur Startseite", fontSize = 14.sp, color = BS.TextDim)
+            Text(if (page.isEmpty()) "Einstellungen" else pageTitle(page), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text(if (page.isEmpty()) "Nach Verbindung sortiert · Zurück zur Startseite" else "OK auf einer Zeile zum Ändern · Zurück zur Übersicht", fontSize = 14.sp, color = BS.TextDim)
 
-            // ---------------- Philips Hue
-            Header("Philips Hue")
-            ToggleRow("Hue nutzen", modules.hue, modifier = Modifier.focusRequester(first)) { prefs.hueEnabled = it; app.applyModules() }
+            if (page.isEmpty()) {
+                Header("Lokal im Heimnetz")
+                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(first)) { page = "hue" }
+                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus") { page = "comfee" }
+                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus") { page = "homee" }
+                Header("Cloud")
+                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "hc" }
+                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus") { page = "tibber" }
+                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus") { page = "anker" }
+                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "roborock" }
+                Header("Apple Home")
+                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus") { page = "homekit" }
+                Header("Allgemein")
+                PageRow("Räume", "") { page = "rooms" }
+                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus") { page = "pin" }
+                PageRow("Backup", "") { page = "backup" }
+                PageRow("Hintergrund", "") { page = "background" }
+                PageRow("Über Smarthome TV", app.updater.currentVersion) { page = "about" }
+            }
+
+            if (page == "hue") {
+            ToggleRow("Hue nutzen", modules.hue) { prefs.hueEnabled = it; app.applyModules() }
             if (modules.hue) {
                 EditRow("IP der Bridge", hueIp) { hueIp = it }
                 ActionRow("Bridge suchen") {
@@ -151,9 +177,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note(hue.pairingHint ?: if (hue.configured) "Gekoppelt · ${hue.lights.size} Geräte" else null)
                 Note("Hue verbindet sich selbst mit Apple Home, deshalb nicht über diese App.")
             }
+            }
 
-            // ---------------- Comfee
-            Header("Luftentfeuchter (Comfee / Midea)")
+            if (page == "comfee") {
             ToggleRow("Luftentfeuchter nutzen", modules.comfee) { prefs.comfeeEnabled = it; app.applyModules() }
             if (modules.comfee) {
                 EditRow("IP-Adresse", ip) { ip = it }
@@ -172,9 +198,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note(comfee.error?.let { "Letzter Fehler: $it" }, warn = true)
                 Note(comfee.status?.let { "Diagnose: $it" })
             }
+            }
 
-            // ---------------- Home Connect
-            Header("Home Connect (Bosch / Siemens)")
+            if (page == "hc") {
             ToggleRow("Home Connect nutzen", modules.homeConnect) { prefs.hcEnabled = it; app.applyModules() }
             if (modules.homeConnect) {
                 EditRow("Client ID", hcId) { hcId = it; prefs.hcClientId = it; app.homeConnect.reconfigure(); app.applyModules() }
@@ -210,9 +236,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     warn = hc.secretCheck?.contains("✓") == false && hcSecret.isNotBlank())
                 Note(hc.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
+            }
 
-            // ---------------- Tibber
-            Header("Tibber (Strompreis, Pulse)")
+            if (page == "tibber") {
             ToggleRow("Tibber nutzen", modules.tibber) { prefs.tibberEnabled = it; app.applyModules() }
             if (modules.tibber) {
                 EditRow("Zugangs-Token", prefs.tibberToken, secret = true) { prefs.tibberToken = it; app.tibber.applyEnabled(); app.applyModules() }
@@ -221,9 +247,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Token unter developer.tibber.com → Access Token erstellen. Tibber verbindet sich nicht mit Apple Home.")
                 Note(tibber.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
+            }
 
-            // ---------------- Anker
-            Header("Anker SOLIX (Solarbank / Powerstation)")
+            if (page == "anker") {
             ToggleRow("Anker nutzen", modules.anker) { prefs.ankerEnabled = it; app.applyModules() }
             if (modules.anker) {
                 EditRow("E-Mail (Anker-App)", prefs.ankerEmail) { prefs.ankerEmail = it; app.anker.applyEnabled(); app.applyModules() }
@@ -234,9 +260,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note(anker.rawKeys.ifBlank { null }?.let { "Felder: $it" })
                 Note(anker.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
+            }
 
-            // ---------------- homee
-            Header("homee (Würfel)")
+            if (page == "homee") {
             ToggleRow("homee nutzen", modules.homee) { prefs.homeeEnabled = it; app.applyModules() }
             if (modules.homee) {
                 EditRow("IP des homee", prefs.homeeHost) { prefs.homeeHost = it; app.homee.applyEnabled() }
@@ -245,9 +271,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 InfoRow("Status", if (homee.connected) "Verbunden · ${homee.nodes.size} Geräte" else homee.error ?: "Nicht verbunden")
                 Note("Lokal im Heimnetz (Port 7681). Das Passwort bleibt auf dem TV, damit sich die App nach einem Neustart des homee wieder anmelden kann.")
             }
+            }
 
-            // ---------------- Roborock
-            Header("Roborock (Saugroboter)")
+            if (page == "roborock") {
             ToggleRow("Roborock nutzen", modules.roborock) { prefs.roborockEnabled = it; app.applyModules() }
             if (modules.roborock) {
                 EditRow("E-Mail (Roborock-App)", prefs.roborockEmail) { prefs.roborockEmail = it; app.roborock.applyEnabled() }
@@ -265,9 +291,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Erste Stufe: Zustand und Akku aus der Roborock-Cloud, alle 20 Minuten. Steuern kommt später.")
                 Note(robo.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
+            }
 
-            // ---------------- Räume
-            Header("Räume")
+            if (page == "rooms") {
             Note("OK auf einem Gerät, um es einem anderen Raum zuzuordnen.")
             @Suppress("UNUSED_VARIABLE") val rt = roomTick
             de.oettlin.smarthometv.deviceCatalog(app).forEach { d ->
@@ -280,9 +306,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                 }
             }
+            }
 
-            // ---------------- Apple Home
-            Header("Apple Home")
+            if (page == "homekit") {
             ToggleRow("Mit Apple Home verbinden", modules.homekit) { prefs.homekitEnabled = it; app.applyModules() }
             if (modules.homekit) {
                 InfoRow("Status", when {
@@ -299,9 +325,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Nur Geräte mit „In Apple Home zeigen“ erscheinen dort. In der Home-App: + → Gerät hinzufügen → Weitere Optionen → „Smarthome TV“.")
                 Note(homekitMsg.ifBlank { null })
             }
+            }
 
-            // ---------------- Security (PIN)
-            Header("Sicherheit")
+            if (page == "pin") {
             if (!PinLock.isSet(prefs)) {
                 ActionRow("PIN für Einstellungen festlegen") { pinFirst = ""; pinFlow = "new" }
             } else {
@@ -309,9 +335,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 ActionRow("PIN entfernen") { pinFlow = "old-remove" }
             }
             Note(pinMsg.ifBlank { "Schützt nur die Oberfläche. Wer adb-Zugriff auf den TV hat, kommt trotzdem an die Daten. PIN vergessen: App-Daten löschen." })
+            }
 
-            // ---------------- Backup
-            Header("Backup")
+            if (page == "backup") {
             EditRow("Passwort", bkPassword, secret = true) { bkPassword = it }
             ActionRow(if (bkBusy) "Bitte warten …" else "Backup erstellen", enabled = !bkBusy && bkPassword.length >= 6) {
                 bkBusy = true; bkMsg = "Schreibe Backup …"
@@ -335,9 +361,9 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 }
             }
             Note(bkMsg.ifBlank { "Passwort mindestens 6 Zeichen. Die Datei liegt in Download und enthält alle Zugangsdaten, verschlüsselt. Passwort nicht vergessen." })
+            }
 
-            // ---------------- Background access
-            Header("Hintergrund")
+            if (page == "background") {
             InfoRow("Akku-Ausnahme", if (bgAllowed) "Erlaubt ✓" else "Nicht erlaubt")
             if (!bgAllowed) {
                 ActionRow(if (bgBusy) "Verbinde …" else "Hintergrund erlauben", enabled = !bgBusy) {
@@ -351,14 +377,17 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 }
                 Note(bgMsg.ifBlank { null }, warn = true)
             }
-            // ---------------- Über
-            Header("Über Smarthome TV")
+            }
+
+            if (page == "about") {
             InfoRow("Version", "${app.updater.currentVersion} (${app.updater.currentCode})")
             ActionRow(if (upd.checking) "Suche …" else "Nach Updates suchen") { app.updater.check() }
             if (upd.newer) ActionRow(upd.downloading?.let { "Lade … $it %" } ?: "Update auf ${upd.latest} installieren") { app.updater.install() }
             Note(upd.message)
             EditRow("GitHub-Token (privates Repo)", prefs.githubToken, secret = true) { prefs.githubToken = it }
             Note("Updates kommen aus den Releases von github.com/Nioet/smarthome-tv. Solange das Repo privat ist, braucht die Suche einen Token mit Leserecht (fine-grained, nur „Contents: Read“).")
+            }
+
             Spacer(Modifier.height(20.dp))
         }
         pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
@@ -561,6 +590,25 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
             ChipButton("Standard (${d.defaultRoom})") { choose(null) }
             EditRow("Neuer Raum", newRoom) { newRoom = it }
             if (newRoom.isNotBlank()) ActionRow("In „$newRoom“ verschieben") { choose(newRoom.trim()) }
+        }
+    }
+}
+
+private fun pageTitle(page: String) = when (page) {
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
+    "backup" -> "Backup"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
+}
+
+/** Zeile der Übersicht: Name links, Zustand rechts, öffnet die Unterseite. */
+@Composable
+private fun PageRow(label: String, status: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    RowSurface(onClick, modifier = modifier) {
+        Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 16.sp)
+            Spacer(Modifier.weight(1f))
+            Text(status, fontSize = 15.sp)
+            Text("  ›", fontSize = 18.sp)
         }
     }
 }
