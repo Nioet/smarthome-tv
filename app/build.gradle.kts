@@ -1,8 +1,17 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release-Signatur: aus Umgebungsvariablen (CI) oder keystore.properties (lokal, nicht im Repo).
+// Ohne beides wird wie bisher mit dem Debug-Schlüssel signiert (nur für lokale Tests).
+val keystoreProps = Properties().apply {
+    rootProject.file("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
+}
+fun signingValue(env: String, key: String): String? = System.getenv(env)?.takeIf { it.isNotBlank() } ?: keystoreProps.getProperty(key)
 
 android {
     namespace = "de.oettlin.smarthometv"
@@ -16,11 +25,25 @@ android {
         versionName = "0.4.0"
     }
 
+    signingConfigs {
+        create("release") {
+            val file = signingValue("SIGNING_KEYSTORE_FILE", "storeFile")
+            if (file != null) {
+                storeFile = rootProject.file(file)
+                storePassword = signingValue("SIGNING_STORE_PASSWORD", "storePassword")
+                keyAlias = signingValue("SIGNING_KEY_ALIAS", "keyAlias")
+                keyPassword = signingValue("SIGNING_KEY_PASSWORD", "keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
             // Kein Minify: HAP-Java/Netty nutzen Reflection.
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName(
+                if (signingConfigs.getByName("release").storeFile != null) "release" else "debug"
+            )
         }
     }
 
