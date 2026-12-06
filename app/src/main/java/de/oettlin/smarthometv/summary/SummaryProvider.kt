@@ -86,7 +86,8 @@ class SummaryProvider : ContentProvider() {
                     else -> "Standby"
                 }
                 out += Item("coffee", "Kaffeemaschine", text, "coffee")
-                if (k.activeAlerts.isNotEmpty()) alerts += "Kaffeemaschine: Meldung"
+                // Nur echte Störungen (Wassertank leer …), keine Erinnerungen wie „Bald entkalken“
+                k.problems.firstOrNull()?.let { alerts += "Kaffee: ${de.oettlin.smarthometv.ui.alertName(it)}" }
             }
 
             if (out.isNotEmpty() || alerts.isNotEmpty()) {
