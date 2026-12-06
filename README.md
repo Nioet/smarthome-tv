@@ -12,6 +12,8 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **Home Connect** (Bosch/Siemens) | Cloud | Kaffeevollautomat: Ein/Standby, Getränk starten, Meldungen (Wassertank leer …) |
 | **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |
 | **Anker SOLIX** (Solarbank/Powerstation) | Cloud (inoffiziell) | Solarleistung, Akkustand, Ausgang, Hausverbrauch – *experimentell* |
+| **homee** | lokal über den homee-Würfel | Schalter, Dimmer, Thermostate, Rollos, Sensoren – *neu, zum Testen* |
+| **Roborock** | Cloud (inoffiziell, Anmeldung per E-Mail-Code) | Saugroboter: Zustand und Akku (alle 20 min); Steuern folgt – *neu, zum Testen* |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
 Für jedes Gerät gibt es den Schalter **„In Apple Home zeigen“**. Geräte, die sich selbst mit Apple Home verbinden (Hue, später Tado, IKEA), laufen nicht über die Brücke.
@@ -22,7 +24,9 @@ Smarthome TV stellt eine Kurzübersicht bereit (Stromverbrauch, Stromkosten, Str
 [Best Seat](https://github.com/burni2001/best-seat) zeigt sie als Pille neben der Uhr; dort wählst du unter *Settings > Smarthome*, welche Infos erscheinen.
 Schnittstelle: `content://de.oettlin.smarthometv.summary/status`, nur lesbar, eine Zeile pro Info (`key`, `label`, `text`, `icon`, `alert`, `updated`).
 
-Geplante Erweiterungen (Tado, Roborock, IKEA Dirigera): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
+**Räume:** Jedes Gerät lässt sich in den Einstellungen unter *Räume* einem anderen Raum zuordnen.
+
+Geplante Erweiterungen (Tado, IKEA Dirigera, Roborock-Steuerung): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
 
 ---
 

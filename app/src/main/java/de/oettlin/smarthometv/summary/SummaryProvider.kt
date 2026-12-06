@@ -86,7 +86,8 @@ class SummaryProvider : ContentProvider() {
                     k.isOn -> "an"
                     else -> "Standby"
                 }
-                out += Item("coffee", "Kaffeemaschine", text, "coffee")
+                // Im Standby nicht in der Pille zeigen (nur an oder bei laufendem Getränk)
+                if (k.isOn || k.running) out += Item("coffee", "Kaffeemaschine", text, "coffee")
                 // Nur echte Störungen (Wassertank leer …), keine Erinnerungen wie „Bald entkalken“
                 k.problems.firstOrNull()?.let { alerts += "Kaffee: ${de.oettlin.smarthometv.ui.alertName(it)}" }
             }

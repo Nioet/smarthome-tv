@@ -76,6 +76,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val tibber by app.tibber.state.collectAsStateWithLifecycle()
     val anker by app.anker.state.collectAsStateWithLifecycle()
     val upd by app.updater.state.collectAsStateWithLifecycle()
+    val homee by app.homee.state.collectAsStateWithLifecycle()
+    val robo by app.roborock.state.collectAsStateWithLifecycle()
+    val roomTick by app.roomChanges.collectAsStateWithLifecycle()
+    var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
+    var roboCode by remember { mutableStateOf("") }
 
     var ip by remember { mutableStateOf(prefs.comfeeIp) }
     var id by remember { mutableStateOf(prefs.comfeeId) }
@@ -230,6 +235,52 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note(anker.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
 
+            // ---------------- homee
+            Header("homee (Würfel)")
+            ToggleRow("homee nutzen", modules.homee) { prefs.homeeEnabled = it; app.applyModules() }
+            if (modules.homee) {
+                EditRow("IP des homee", prefs.homeeHost) { prefs.homeeHost = it; app.homee.applyEnabled() }
+                EditRow("Benutzer", prefs.homeeUser) { prefs.homeeUser = it; app.homee.applyEnabled() }
+                EditRow("Passwort", prefs.homeePassword, secret = true) { prefs.homeePassword = it; app.homee.applyEnabled() }
+                InfoRow("Status", if (homee.connected) "Verbunden · ${homee.nodes.size} Geräte" else homee.error ?: "Nicht verbunden")
+                Note("Lokal im Heimnetz (Port 7681). Das Passwort bleibt auf dem TV, damit sich die App nach einem Neustart des homee wieder anmelden kann.")
+            }
+
+            // ---------------- Roborock
+            Header("Roborock (Saugroboter)")
+            ToggleRow("Roborock nutzen", modules.roborock) { prefs.roborockEnabled = it; app.applyModules() }
+            if (modules.roborock) {
+                EditRow("E-Mail (Roborock-App)", prefs.roborockEmail) { prefs.roborockEmail = it; app.roborock.applyEnabled() }
+                if (!robo.loggedIn) {
+                    ActionRow(if (robo.codeSent) "Code erneut anfordern" else "Code per E-Mail anfordern", enabled = prefs.roborockEmail.isNotBlank()) { app.roborock.requestCode() }
+                    if (robo.codeSent) {
+                        EditRow("Code aus der E-Mail", roboCode) { roboCode = it }
+                        ActionRow("Anmelden", enabled = roboCode.isNotBlank()) { app.roborock.loginWithCode(roboCode) }
+                    }
+                } else {
+                    InfoRow("Geräte", if (robo.devices.isEmpty()) "Lade …" else robo.devices.joinToString { "${it.name}: ${roborockStatus(it)}" })
+                    ActionRow("Neu laden") { app.roborock.refreshNow() }
+                    ActionRow("Abmelden") { app.roborock.logout() }
+                }
+                Note("Erste Stufe: Zustand und Akku aus der Roborock-Cloud, alle 20 Minuten. Steuern kommt später.")
+                Note(robo.error?.let { "Letzter Fehler: $it" }, warn = true)
+            }
+
+            // ---------------- Räume
+            Header("Räume")
+            Note("OK auf einem Gerät, um es einem anderen Raum zuzuordnen.")
+            @Suppress("UNUSED_VARIABLE") val rt = roomTick
+            de.oettlin.smarthometv.deviceCatalog(app).forEach { d ->
+                RowSurface({ pickRoomFor = d }) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(d.name, fontSize = 16.sp)
+                        Spacer(Modifier.weight(1f))
+                        val r = de.oettlin.smarthometv.roomFor(app, d)
+                        Text(if (prefs.roomOf(d.key) != null) r else "$r (Standard)", fontSize = 15.sp)
+                    }
+                }
+            }
+
             // ---------------- Apple Home
             Header("Apple Home")
             ToggleRow("Mit Apple Home verbinden", modules.homekit) { prefs.homekitEnabled = it; app.applyModules() }
@@ -310,6 +361,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             Note("Updates kommen aus den Releases von github.com/Nioet/smarthome-tv. Solange das Repo privat ist, braucht die Suche einen Token mit Leserecht (fine-grained, nur „Contents: Read“).")
             Spacer(Modifier.height(20.dp))
         }
+        pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
         when (pinFlow) {
             "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }) { pin ->
                 if (PinLock.verify(prefs, pin)) {
@@ -485,6 +537,30 @@ private fun EditRow(label: String, value: String, secret: Boolean = false, modif
                         if (e.key == Key.Back && e.type == KeyEventType.KeyUp) { finish(); true } else false
                     },
             )
+        }
+    }
+}
+
+/** Raum für ein Gerät wählen: vorhandene Räume, Standard oder ein neuer Name. */
+@Composable
+private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: () -> Unit) {
+    val rooms = de.oettlin.smarthometv.deviceCatalog(app).map { de.oettlin.smarthometv.roomFor(app, it) }.distinct()
+    var newRoom by remember { mutableStateOf("") }
+    fun choose(r: String?) { app.prefs.setRoom(d.key, r); app.roomChanges.value++; onDone() }
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDone, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.width(720.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Raum für „${d.name}“", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            rooms.chunked(4).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    row.forEach { r -> ChipButton(r, selected = r == de.oettlin.smarthometv.roomFor(app, d)) { choose(if (r == d.defaultRoom) null else r) } }
+                }
+            }
+            ChipButton("Standard (${d.defaultRoom})") { choose(null) }
+            EditRow("Neuer Raum", newRoom) { newRoom = it }
+            if (newRoom.isNotBlank()) ActionRow("In „$newRoom“ verschieben") { choose(newRoom.trim()) }
         }
     }
 }

@@ -108,6 +108,50 @@ class Prefs(context: Context) {
         get() = raw.getString("github_token", "") ?: ""
         set(v) = raw.edit().putString("github_token", v.trim()).apply()
 
+    /** Zuletzt passende Größe der Startseite: so startet sie gleich richtig und springt nicht. */
+    var uiScale: Float
+        get() = raw.getFloat("ui_scale", 1f)
+        set(v) = raw.edit().putFloat("ui_scale", v).apply()
+
+    /** Raum-Zuordnung einzelner Geräte (Geräte-Schlüssel → Raumname), z. B. "hue:4" → "Schlafzimmer". */
+    fun roomOf(key: String): String? = raw.getString("room_$key", null)?.takeIf { it.isNotBlank() }
+    fun setRoom(key: String, room: String?) = raw.edit().apply { if (room.isNullOrBlank()) remove("room_$key") else putString("room_$key", room) }.apply()
+
+    // homee (Würfel im Heimnetz)
+    var homeeEnabled: Boolean
+        get() = raw.getBoolean("homee_enabled", false)
+        set(v) = raw.edit().putBoolean("homee_enabled", v).apply()
+    var homeeHost: String
+        get() = raw.getString("homee_host", "") ?: ""
+        set(v) = raw.edit().putString("homee_host", v.trim()).apply()
+    var homeeUser: String
+        get() = raw.getString("homee_user", "") ?: ""
+        set(v) = raw.edit().putString("homee_user", v.trim()).apply()
+    var homeePassword: String
+        get() = raw.getString("homee_password", "") ?: ""
+        set(v) = raw.edit().putString("homee_password", v).apply()
+
+    // Roborock (Cloud der Roborock-App, Anmeldung per E-Mail-Code)
+    var roborockEnabled: Boolean
+        get() = raw.getBoolean("roborock_enabled", false)
+        set(v) = raw.edit().putBoolean("roborock_enabled", v).apply()
+    var roborockEmail: String
+        get() = raw.getString("roborock_email", "") ?: ""
+        set(v) = raw.edit().putString("roborock_email", v.trim()).apply()
+    var roborockUser: String
+        get() = raw.getString("roborock_user", "") ?: ""
+        set(v) = raw.edit().putString("roborock_user", v).apply()
+    var roborockBase: String
+        get() = raw.getString("roborock_base", "") ?: ""
+        set(v) = raw.edit().putString("roborock_base", v).apply()
+    var roborockHomeId: String
+        get() = raw.getString("roborock_home", "") ?: ""
+        set(v) = raw.edit().putString("roborock_home", v).apply()
+    /** Zufällige, feste Geräte-ID für die Roborock-Anmeldung. */
+    val roborockDeviceId: String
+        get() = raw.getString("roborock_device", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(22)
+            .also { raw.edit().putString("roborock_device", it).apply() }
+
     // HomeKit-Brücke
     /** Mit Apple Home verbinden (HomeKit-Brücke). Ohne gespeicherten Wert: an, wenn schon gekoppelt. */
     var homekitEnabled: Boolean

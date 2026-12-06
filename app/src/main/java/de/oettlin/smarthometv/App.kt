@@ -4,6 +4,8 @@ import android.app.Application
 import de.oettlin.smarthometv.anker.AnkerController
 import de.oettlin.smarthometv.homeconnect.HomeConnectController
 import de.oettlin.smarthometv.tibber.TibberController
+import de.oettlin.smarthometv.homee.HomeeController
+import de.oettlin.smarthometv.roborock.RoborockController
 import de.oettlin.smarthometv.update.Updater
 import de.oettlin.smarthometv.hue.HueController
 import de.oettlin.smarthometv.midea.ComfeeController
@@ -38,19 +40,26 @@ class App : Application() {
         private set
     lateinit var updater: Updater
         private set
+    lateinit var homee: HomeeController
+        private set
+    lateinit var roborock: RoborockController
+        private set
+    /** Zählt hoch, wenn der Nutzer ein Gerät einem anderen Raum zuordnet (Startseite neu aufbauen). */
+    val roomChanges = MutableStateFlow(0)
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Welche Funktionen eingeschaltet sind (für die Oberfläche). */
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
-                       val tibber: Boolean = false, val anker: Boolean = false) {
-        val any get() = comfee || hue || homeConnect || tibber || anker
+                       val tibber: Boolean = false, val anker: Boolean = false,
+                       val homee: Boolean = false, val roborock: Boolean = false) {
+        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock
     }
     lateinit var modules: MutableStateFlow<Modules>
         private set
 
     private fun readModules() = Modules(prefs.comfeeEnabled, prefs.hueEnabled, prefs.hcEnabled, prefs.homekitEnabled,
-        prefs.tibberEnabled, prefs.ankerEnabled)
+        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled)
 
     /** Nach dem Ein- oder Ausschalten einer Funktion alles neu ausrichten. */
     fun applyModules() {
@@ -60,6 +69,8 @@ class App : Application() {
         homeConnect.applyEnabled()
         tibber.applyEnabled()
         anker.applyEnabled()
+        homee.applyEnabled()
+        roborock.applyEnabled()
         BridgeService.restart(this)
     }
 
@@ -74,6 +85,8 @@ class App : Application() {
         tibber = TibberController(prefs, scope)
         anker = AnkerController(prefs, scope)
         updater = Updater(this, prefs, scope)
+        homee = HomeeController(prefs, scope)
+        roborock = RoborockController(prefs, scope)
         // Kaffeevollautomat gefunden oder gewechselt: HomeKit-Brücke mit dem richtigen Namen neu aufbauen
         homeConnect.onApplianceChanged = {
             val name = homeConnect.state.value.appliance?.name

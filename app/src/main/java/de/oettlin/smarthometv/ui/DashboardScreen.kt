@@ -56,6 +56,9 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Surface
 import androidx.tv.material3.Text
 import de.oettlin.smarthometv.App
+import de.oettlin.smarthometv.DeviceRef
+import de.oettlin.smarthometv.deviceCatalog
+import de.oettlin.smarthometv.roomFor
 import de.oettlin.smarthometv.hue.HueKind
 import de.oettlin.smarthometv.hue.HueLight
 import de.oettlin.smarthometv.midea.ComfeeState
@@ -71,6 +74,8 @@ private sealed interface Detail {
     data object Tibber : Detail
     data object Anker : Detail
     data class Device(val haId: String) : Detail
+    data class Homee(val id: Int) : Detail
+    data class Robo(val duid: String) : Detail
     data class Light(val id: String) : Detail
 }
 
@@ -87,6 +92,9 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val modules by app.modules.collectAsStateWithLifecycle()
     val tibber by app.tibber.state.collectAsStateWithLifecycle()
     val anker by app.anker.state.collectAsStateWithLifecycle()
+    val homee by app.homee.state.collectAsStateWithLifecycle()
+    val robo by app.roborock.state.collectAsStateWithLifecycle()
+    val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
     val firstTile = remember { FocusRequester() }
     LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
@@ -96,60 +104,39 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background))),
     ) {
-        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null)
-        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), layoutKey) {
+        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, roomTick)
+        // Erst zeigen, wenn alle eingeschalteten Dienste ihre ersten Daten haben (höchstens 4 s): sonst ordnet sich die Seite beim Öffnen mehrfach neu
+        var timeUp by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { delay(4_000); timeUp = true }
+        val ready = timeUp || (
+            (!modules.comfee || comfee.status != null || comfee.error != null || !comfee.configured) &&
+            (!modules.hue || !hue.configured || hue.lights.isNotEmpty() || hue.error != null) &&
+            (!modules.homeConnect || !coffee.loggedIn || coffee.appliance != null || coffee.error != null) &&
+            (!modules.tibber || !tibber.configured || tibber.prices.isNotEmpty() || tibber.error != null) &&
+            (!modules.anker || !anker.configured || anker.updated > 0 || anker.error != null) &&
+            (!modules.homee || !homee.configured || homee.nodes.isNotEmpty() || homee.error != null) &&
+            (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null))
+        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (modules.comfee) {
-                    Section("Luftentfeuchter") {
-                        ComfeeTiles(comfee, firstTile, onOpenSettings,
-                            toggle = { s -> app.comfee.setPower(!s.on) },
-                            details = { detail = Detail.Comfee })
-                    }
-                }
                 if (modules.hue && !hue.configured) {
                     Section("Licht") {
                         AccessoryTile(Icons.Rounded.Lightbulb, BS.Lamp, "Hue", "Einrichten", on = false, onClick = onOpenSettings)
                     }
                 }
-                val coffeeTile: @Composable () -> Unit = {
-                    CoffeeTile(coffee,
-                        onClick = {
-                            when {
-                                !coffee.configured -> onOpenSettings()
-                                !coffee.loggedIn -> app.homeConnect.startLogin()
-                                coffee.appliance?.connected == true -> app.homeConnect.setPower(!coffee.isOn)
-                                else -> detail = Detail.Coffee
-                            }
-                        },
-                        onLongClick = { if (coffee.loggedIn) detail = Detail.Coffee else onOpenSettings() })
-                }
-                val kitchen = hue.rooms.firstOrNull { it.name.equals("Küche", ignoreCase = true) && it.lightIds.any { id -> id in hue.lights } }
-                val coffeeVisible = modules.homeConnect && coffee.appliance?.haId !in coffee.hidden
-                if (coffeeVisible && kitchen == null) Section("Küche") { coffeeTile() }
-                hue.rooms.forEach { room ->
-                    val lights = room.lightIds.mapNotNull { hue.lights[it] }
-                    if (lights.isNotEmpty()) {
-                        Section(room.name) {
-                            if (coffeeVisible && room == kitchen) coffeeTile()
-                            lights.forEach { l ->
-                                HueTile(l,
-                                    onClick = { app.hue.setLightOn(l.id, !l.on) },
-                                    onLongClick = if (l.dimmable) ({ detail = Detail.Light(l.id) }) else null)
-                            }
-                        }
+                // Jedes Gerät hat einen Raum (Standard oder vom Nutzer gewählt); die Räume in der Reihenfolge ihres ersten Geräts
+                @Suppress("UNUSED_VARIABLE") val rc = roomTick
+                val catalog = deviceCatalog(app)
+                val byRoom = LinkedHashMap<String, MutableList<DeviceRef>>()
+                catalog.forEach { d -> byRoom.getOrPut(roomFor(app, d)) { mutableListOf() } += d }
+                byRoom.forEach { (room, refs) ->
+                    Section(room) {
+                        refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, firstTile, onOpenSettings) { detail = it } }
                     }
                 }
-                // Weitere Home-Connect-Geräte (Geschirrspüler, Waschmaschine …), einzeln ausblendbar
-                val others = coffee.devices.values.filter { it.appliance.haId != coffee.appliance?.haId && it.appliance.haId !in coffee.hidden }
-                if (modules.homeConnect && coffee.loggedIn && others.isNotEmpty()) Section("Hausgeräte") {
-                    others.sortedBy { it.appliance.name }.forEach { d -> DeviceTile(d) { detail = Detail.Device(d.appliance.haId) } }
-                }
-                if (modules.tibber) Section("Strom") { TibberTiles(tibber, { detail = Detail.Tibber }, onOpenSettings) }
-                if (modules.anker) Section(anker.siteName ?: "Solar") { AnkerTiles(anker, { detail = Detail.Anker }, onOpenSettings) }
             }
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
@@ -162,6 +149,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             Detail.Tibber -> TibberDialog(tibber) { detail = null }
             Detail.Anker -> AnkerDialog(anker) { detail = null }
             is Detail.Device -> coffee.devices[d.haId]?.let { dev -> DeviceDialog(app, dev) { detail = null } }
+            is Detail.Homee -> homee.nodes[d.id]?.let { n -> HomeeDialog(app, n) { detail = null } }
+            is Detail.Robo -> robo.devices.firstOrNull { it.duid == d.duid }?.let { r -> RoborockDialog(app, r) { detail = null } }
             is Detail.Light -> hue.lights[d.id]?.let { l -> LightDialog(app, l) { detail = null } }
             null -> Unit
         }
@@ -237,26 +226,27 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
  * entsprechend breiter umbrochen (mehr Räume nebeneinander). Kein Scrollen auf der Startseite.
  */
 @Composable
-private fun FitToScreen(modifier: Modifier, key: Any, content: @Composable () -> Unit) {
-    // Nur verkleinern, nie hin und her springen; bei geänderter Zusammenstellung (key) neu beginnen.
-    var scale by remember(key) { mutableStateOf(1f) }
-    var ups by remember(key) { mutableStateOf(0) }  // begrenzte Schritte nach oben, damit nichts hin und her springt
+private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs, key: Any, ready: Boolean, content: @Composable () -> Unit) {
+    // Startet mit der zuletzt passenden Größe und bleibt unsichtbar, bis die Größe feststeht: kein Springen beim Öffnen.
+    var scale by remember { mutableStateOf(prefs.uiScale.coerceIn(0.55f, 1f)) }
+    var settled by remember { mutableStateOf(false) }
+    var ups by remember(key) { mutableStateOf(0) }
     Box(modifier.layout { measurable, constraints ->
-        val s = scale // für diesen Durchlauf fest: messen und platzieren mit demselben Wert
+        val s = scale
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
         val p = measurable.measure(androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt()))
         val needed = p.height * s
-        if (needed > maxH + 1 && s > 0.56f) {
-            scale = (s * maxH / needed * 0.97f).coerceIn(0.55f, 1f)
-        } else if (s < 1f && ups < 4 && needed < maxH * 0.9f) {
-            // Breiter umbrochen ist der Inhalt niedriger geworden: vorsichtig wieder vergrößern
-            ups++
-            scale = (s * kotlin.math.sqrt(maxH * 0.97f / needed)).coerceAtMost(1f)
+        when {
+            needed > maxH + 1 && s > 0.56f -> scale = (s * maxH / needed * 0.97f).coerceIn(0.55f, 1f)
+            s < 1f && ups < 4 && needed < maxH * 0.88f -> { ups++; scale = (s * kotlin.math.sqrt(maxH * 0.97f / needed)).coerceAtMost(1f) }
+            !settled && ready -> { settled = true; prefs.uiScale = s }
+            else -> if (kotlin.math.abs(prefs.uiScale - s) > 0.01f) prefs.uiScale = s
         }
         layout(maxW, maxH) {
             p.placeRelativeWithLayer(0, 0) {
                 scaleX = s; scaleY = s
+                alpha = if (settled) 1f else 0f
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
             }
         }
@@ -275,6 +265,40 @@ private fun EmptyState(onOpenSettings: () -> Unit) {
             "Philips Hue, Comfee-Luftentfeuchter, Home Connect (Bosch/Siemens) – und ob die App sich mit Apple Home verbindet.",
             fontSize = 15.sp, color = BS.TextDim)
         ChipButton("Einstellungen öffnen", selected = true, onClick = onOpenSettings)
+    }
+}
+
+/** Die Kachel(n) eines Geräts aus dem Katalog. */
+@Composable
+private fun RowScope.DeviceTiles(
+    app: App, d: DeviceRef, coffee: de.oettlin.smarthometv.homeconnect.HcState, comfee: ComfeeState,
+    hue: de.oettlin.smarthometv.hue.HueState, tibber: de.oettlin.smarthometv.tibber.TibberState,
+    anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
+    robo: de.oettlin.smarthometv.roborock.RoborockState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
+    open: (Detail) -> Unit,
+) {
+    val kind = d.key.substringBefore(':'); val id = d.key.substringAfter(':')
+    when (kind) {
+        "comfee" -> ComfeeTiles(comfee, firstTile, onOpenSettings, toggle = { s -> app.comfee.setPower(!s.on) }, details = { open(Detail.Comfee) })
+        "hue" -> hue.lights[id]?.let { l ->
+            HueTile(l, onClick = { app.hue.setLightOn(l.id, !l.on) }, onLongClick = if (l.dimmable) ({ open(Detail.Light(l.id)) }) else null)
+        }
+        "hc" -> if (id == coffee.appliance?.haId) {
+            CoffeeTile(coffee,
+                onClick = {
+                    when {
+                        !coffee.configured -> onOpenSettings()
+                        !coffee.loggedIn -> app.homeConnect.startLogin()
+                        coffee.appliance?.connected == true -> app.homeConnect.setPower(!coffee.isOn)
+                        else -> open(Detail.Coffee)
+                    }
+                },
+                onLongClick = { if (coffee.loggedIn) open(Detail.Coffee) else onOpenSettings() })
+        } else coffee.devices[id]?.let { dev -> DeviceTile(dev) { open(Detail.Device(id)) } }
+        "homee" -> homee.nodes[id.toIntOrNull()]?.let { n -> HomeeTile(app, n) { open(Detail.Homee(n.id)) } }
+        "roborock" -> robo.devices.firstOrNull { it.duid == id }?.let { r -> RoborockTile(r) { open(Detail.Robo(r.duid)) } }
+        "tibber" -> TibberTiles(tibber, { open(Detail.Tibber) }, onOpenSettings)
+        "anker" -> AnkerTiles(anker, { open(Detail.Anker) }, onOpenSettings)
     }
 }
 
