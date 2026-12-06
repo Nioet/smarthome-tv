@@ -46,6 +46,8 @@ class App : Application() {
         private set
     /** Zählt hoch, wenn der Nutzer ein Gerät einem anderen Raum zuordnet (Startseite neu aufbauen). */
     val roomChanges = MutableStateFlow(0)
+    /** Kacheln pro Reihe (für die Startseite beobachtbar). */
+    val tilesPerRow by lazy { MutableStateFlow(prefs.tilesPerRow) }
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 

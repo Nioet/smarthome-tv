@@ -95,6 +95,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val homee by app.homee.state.collectAsStateWithLifecycle()
     val robo by app.roborock.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
+    val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
     val firstTile = remember { FocusRequester() }
     LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
@@ -116,7 +117,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.anker || !anker.configured || anker.updated > 0 || anker.error != null) &&
             (!modules.homee || !homee.configured || homee.nodes.isNotEmpty() || homee.error != null) &&
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null))
-        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready) {
+        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
 
@@ -225,21 +226,37 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
  * Passt den Inhalt immer ganz auf den Bildschirm: Ist er zu hoch, wird er verkleinert und dabei
  * entsprechend breiter umbrochen (mehr Räume nebeneinander). Kein Scrollen auf der Startseite.
  */
+/** Breite einer Raumfläche mit n Kacheln (Kachel 156, Abstand 10, Rand 2×10). */
+private fun rowWidthDp(n: Int) = n * 156 + (n - 1) * 10 + 20
+
+/**
+ * Größe der Startseite:
+ *  - tilesPerRow > 0: feste Größe, bei der so viele Kacheln in eine Reihe passen; zu viel Inhalt wird gescrollt.
+ *  - 0 (automatisch): alles auf einen Bildschirm einpassen, aber nie kleiner als 7 Kacheln pro Reihe; sonst scrollen.
+ * Startet mit der zuletzt passenden Größe und bleibt unsichtbar, bis die Größe feststeht (kein Springen beim Öffnen).
+ */
 @Composable
-private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs, key: Any, ready: Boolean, content: @Composable () -> Unit) {
-    // Startet mit der zuletzt passenden Größe und bleibt unsichtbar, bis die Größe feststeht: kein Springen beim Öffnen.
-    var scale by remember { mutableStateOf(prefs.uiScale.coerceIn(0.55f, 1f)) }
+private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs, key: Any, ready: Boolean, tilesPerRow: Int, content: @Composable () -> Unit) {
+    var scale by remember { mutableStateOf(prefs.uiScale.coerceIn(0.4f, 1.4f)) }
     var settled by remember { mutableStateOf(false) }
-    var ups by remember(key) { mutableStateOf(0) }
+    var ups by remember(key, tilesPerRow) { mutableStateOf(0) }
+    var scroll by remember(key, tilesPerRow) { mutableStateOf(tilesPerRow > 0) }
+    val scrollState = rememberScrollState()
     Box(modifier.layout { measurable, constraints ->
-        val s = scale
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
-        val p = measurable.measure(androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt()))
+        val minScale = maxW / rowWidthDp(7).dp.toPx()
+        val s = if (tilesPerRow > 0) (maxW / rowWidthDp(tilesPerRow).dp.toPx()).coerceIn(0.4f, 1.4f) else scale
+        val inner = if (scroll) androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = (maxH / s).toInt())
+                    else androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt())
+        val p = measurable.measure(inner)
         val needed = p.height * s
-        when {
-            needed > maxH + 1 && s > 0.56f -> scale = (s * maxH / needed * 0.97f).coerceIn(0.55f, 1f)
-            s < 1f && ups < 4 && needed < maxH * 0.88f -> { ups++; scale = (s * kotlin.math.sqrt(maxH * 0.97f / needed)).coerceAtMost(1f) }
+        if (tilesPerRow > 0) {
+            if (!settled && ready) settled = true
+        } else when {
+            !scroll && needed > maxH + 1 && s > minScale + 0.005f -> scale = (s * maxH / needed * 0.97f).coerceIn(minScale, 1f)
+            !scroll && needed > maxH + 1 -> scroll = true // kleiner als 7 pro Reihe wird es nicht: scrollen
+            !scroll && s < 1f && ups < 4 && needed < maxH * 0.88f -> { ups++; scale = (s * kotlin.math.sqrt(maxH * 0.97f / needed)).coerceIn(minScale, 1f) }
             !settled && ready -> { settled = true; prefs.uiScale = s }
             else -> if (kotlin.math.abs(prefs.uiScale - s) > 0.01f) prefs.uiScale = s
         }
@@ -250,7 +267,9 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
             }
         }
-    }) { content() }
+    }) {
+        Box(if (scroll) Modifier.verticalScroll(scrollState) else Modifier) { content() }
+    }
 }
 
 /** Noch nichts eingerichtet: Hinweis mit Weg zu den Einstellungen. */

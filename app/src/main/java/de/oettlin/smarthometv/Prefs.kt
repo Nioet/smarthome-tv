@@ -152,6 +152,11 @@ class Prefs(context: Context) {
         get() = raw.getString("roborock_device", null) ?: java.util.UUID.randomUUID().toString().replace("-", "").take(22)
             .also { raw.edit().putString("roborock_device", it).apply() }
 
+    /** Kacheln pro Reihe auf der Startseite: 0 = automatisch (alles einpassen, höchstens so klein wie 7 pro Reihe). */
+    var tilesPerRow: Int
+        get() = raw.getInt("tiles_per_row", 0)
+        set(v) = raw.edit().putInt("tiles_per_row", v).apply()
+
     // HomeKit-Brücke
     /** Mit Apple Home verbinden (HomeKit-Brücke). Ohne gespeicherten Wert: an, wenn schon gekoppelt. */
     var homekitEnabled: Boolean

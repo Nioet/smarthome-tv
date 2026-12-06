@@ -151,6 +151,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Header("Apple Home")
                 PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus") { page = "homekit" }
                 Header("Allgemein")
+                PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe") { page = "display" }
                 PageRow("Räume", "") { page = "rooms" }
                 PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus") { page = "pin" }
                 PageRow("Backup", "") { page = "backup" }
@@ -291,6 +292,16 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Erste Stufe: Zustand und Akku aus der Roborock-Cloud, alle 20 Minuten. Steuern kommt später.")
                 Note(robo.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
+            }
+
+            if (page == "display") {
+                val cur by app.tilesPerRow.collectAsStateWithLifecycle()
+                Note("Wie groß die Kacheln auf der Startseite sind. Bei einer festen Zahl wird gescrollt, wenn nicht alles auf den Bildschirm passt.")
+                listOf(0, 5, 6, 7, 8).forEach { n ->
+                    ToggleRow(if (n == 0) "Automatisch (alles einpassen, höchstens 7 pro Reihe)" else "$n Kacheln pro Reihe", cur == n) {
+                        prefs.tilesPerRow = n; app.tilesPerRow.value = n
+                    }
+                }
             }
 
             if (page == "rooms") {
@@ -597,7 +608,7 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
 private fun pageTitle(page: String) = when (page) {
     "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
-    "backup" -> "Backup"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
+    "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
 
 /** Zeile der Übersicht: Name links, Zustand rechts, öffnet die Unterseite. */
