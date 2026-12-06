@@ -17,6 +17,11 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 Für jedes Gerät gibt es den Schalter **„In Apple Home zeigen“**. Geräte, die sich selbst mit Apple Home verbinden (Hue, später Tado, IKEA), laufen nicht über die Brücke.
 Ist **„Mit Apple Home verbinden“** aus, startet die Brücke gar nicht.
 
+### Anzeige in Best Seat
+Smarthome TV stellt eine Kurzübersicht bereit (Stromverbrauch, Stromkosten, Strompreis, Solar, Akku, Lichter, Luftfeuchte, Kaffeemaschine, Störungen).
+[Best Seat](https://github.com/burni2001/best-seat) zeigt sie als Pille neben der Uhr; dort wählst du unter *Settings > Smarthome*, welche Infos erscheinen.
+Schnittstelle: `content://de.oettlin.smarthometv.summary/status`, nur lesbar, eine Zeile pro Info (`key`, `label`, `text`, `icon`, `alert`, `updated`).
+
 Geplante Erweiterungen (Tado, Roborock, IKEA Dirigera): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
 
 ---
