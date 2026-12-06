@@ -485,9 +485,12 @@ private fun InfoRow(label: String, value: String) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun EditRow(label: String, value: String, secret: Boolean = false, modifier: Modifier = Modifier, onCommit: (String) -> Unit) {
+private fun EditRow(label: String, valueIn: String, secret: Boolean = false, modifier: Modifier = Modifier, onCommit: (String) -> Unit) {
+    // Prefs sind kein Compose-State: ohne lokalen Wert bliebe die Zeile nach dem Speichern leer,
+    // bis zufällig etwas anderes (z. B. der Verbindungsstatus) die Seite neu zeichnet.
+    var value by remember(valueIn) { mutableStateOf(valueIn) }
     var editing by remember { mutableStateOf(false) }
-    var draft by remember(value) { mutableStateOf(value) }
+    var draft by remember(valueIn) { mutableStateOf(valueIn) }
     val rowFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     var wasEditing by remember { mutableStateOf(false) }
@@ -495,7 +498,12 @@ private fun EditRow(label: String, value: String, secret: Boolean = false, modif
     fun finish() {
         if (!editing) return
         editing = false
-        if (draft != value) onCommit(draft.trim())
+        if (draft != value) {
+            val v = draft.trim()
+            value = v
+            draft = v
+            onCommit(v)
+        }
     }
 
     if (!editing) {
