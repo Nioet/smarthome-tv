@@ -70,6 +70,7 @@ private sealed interface Detail {
     data object Coffee : Detail
     data object Tibber : Detail
     data object Anker : Detail
+    data class Device(val haId: String) : Detail
     data class Light(val id: String) : Detail
 }
 
@@ -95,7 +96,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             .fillMaxSize()
             .background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background))),
     ) {
-        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp)) {
+        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null)
+        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), layoutKey) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
 
@@ -126,12 +128,13 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                         onLongClick = { if (coffee.loggedIn) detail = Detail.Coffee else onOpenSettings() })
                 }
                 val kitchen = hue.rooms.firstOrNull { it.name.equals("Küche", ignoreCase = true) && it.lightIds.any { id -> id in hue.lights } }
-                if (modules.homeConnect && kitchen == null) Section("Küche") { coffeeTile() }
+                val coffeeVisible = modules.homeConnect && coffee.appliance?.haId !in coffee.hidden
+                if (coffeeVisible && kitchen == null) Section("Küche") { coffeeTile() }
                 hue.rooms.forEach { room ->
                     val lights = room.lightIds.mapNotNull { hue.lights[it] }
                     if (lights.isNotEmpty()) {
                         Section(room.name) {
-                            if (modules.homeConnect && room == kitchen) coffeeTile()
+                            if (coffeeVisible && room == kitchen) coffeeTile()
                             lights.forEach { l ->
                                 HueTile(l,
                                     onClick = { app.hue.setLightOn(l.id, !l.on) },
@@ -139,6 +142,11 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                             }
                         }
                     }
+                }
+                // Weitere Home-Connect-Geräte (Geschirrspüler, Waschmaschine …), einzeln ausblendbar
+                val others = coffee.devices.values.filter { it.appliance.haId != coffee.appliance?.haId && it.appliance.haId !in coffee.hidden }
+                if (modules.homeConnect && coffee.loggedIn && others.isNotEmpty()) Section("Hausgeräte") {
+                    others.sortedBy { it.appliance.name }.forEach { d -> DeviceTile(d) { detail = Detail.Device(d.appliance.haId) } }
                 }
                 if (modules.tibber) Section("Strom") { TibberTiles(tibber, { detail = Detail.Tibber }, onOpenSettings) }
                 if (modules.anker) Section(anker.siteName ?: "Solar") { AnkerTiles(anker, { detail = Detail.Anker }, onOpenSettings) }
@@ -153,6 +161,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             Detail.Coffee -> CoffeeDialog(app, coffee) { detail = null }
             Detail.Tibber -> TibberDialog(tibber) { detail = null }
             Detail.Anker -> AnkerDialog(anker) { detail = null }
+            is Detail.Device -> coffee.devices[d.haId]?.let { dev -> DeviceDialog(app, dev) { detail = null } }
             is Detail.Light -> hue.lights[d.id]?.let { l -> LightDialog(app, l) { detail = null } }
             null -> Unit
         }
@@ -228,23 +237,26 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
  * entsprechend breiter umbrochen (mehr Räume nebeneinander). Kein Scrollen auf der Startseite.
  */
 @Composable
-private fun FitToScreen(modifier: Modifier, content: @Composable () -> Unit) {
-    var scale by remember { mutableStateOf(1f) }
+private fun FitToScreen(modifier: Modifier, key: Any, content: @Composable () -> Unit) {
+    // Nur verkleinern, nie hin und her springen; bei geänderter Zusammenstellung (key) neu beginnen.
+    var scale by remember(key) { mutableStateOf(1f) }
+    var ups by remember(key) { mutableStateOf(0) }  // begrenzte Schritte nach oben, damit nichts hin und her springt
     Box(modifier.layout { measurable, constraints ->
+        val s = scale // für diesen Durchlauf fest: messen und platzieren mit demselben Wert
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
-        val p = measurable.measure(androidx.compose.ui.unit.Constraints(maxWidth = (maxW / scale).toInt()))
-        val needed = p.height * scale
-        // Für den nächsten Durchlauf anpassen (läuft in 1–3 Schritten ein)
-        val target = when {
-            needed > maxH + 1 -> scale * maxH / needed * 0.98f
-            scale < 1f && needed < maxH * 0.85f -> (scale * maxH / needed * 0.95f).coerceAtMost(1f)
-            else -> scale
-        }.coerceIn(0.55f, 1f)
-        if (kotlin.math.abs(target - scale) > 0.005f) scale = target
+        val p = measurable.measure(androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt()))
+        val needed = p.height * s
+        if (needed > maxH + 1 && s > 0.56f) {
+            scale = (s * maxH / needed * 0.97f).coerceIn(0.55f, 1f)
+        } else if (s < 1f && ups < 4 && needed < maxH * 0.9f) {
+            // Breiter umbrochen ist der Inhalt niedriger geworden: vorsichtig wieder vergrößern
+            ups++
+            scale = (s * kotlin.math.sqrt(maxH * 0.97f / needed)).coerceAtMost(1f)
+        }
         layout(maxW, maxH) {
             p.placeRelativeWithLayer(0, 0) {
-                scaleX = scale; scaleY = scale
+                scaleX = s; scaleY = s
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
             }
         }

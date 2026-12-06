@@ -75,6 +75,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val hc by app.homeConnect.state.collectAsStateWithLifecycle()
     val tibber by app.tibber.state.collectAsStateWithLifecycle()
     val anker by app.anker.state.collectAsStateWithLifecycle()
+    val upd by app.updater.state.collectAsStateWithLifecycle()
 
     var ip by remember { mutableStateOf(prefs.comfeeIp) }
     var id by remember { mutableStateOf(prefs.comfeeId) }
@@ -186,6 +187,12 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         }
                     }
                     InfoRow("Gerät", hc.appliance?.let { "${it.brand} ${it.name} · ${coffeeStatus(hc)}" } ?: "Suche …")
+                    if (hc.devices.isNotEmpty()) Note("Auf der Startseite zeigen:")
+                    hc.devices.values.sortedBy { it.appliance.name }.forEach { d ->
+                        ToggleRow("${d.appliance.name} (${applianceType(d.appliance.type).first})", d.appliance.haId !in hc.hidden) {
+                            app.homeConnect.setHidden(d.appliance.haId, !it)
+                        }
+                    }
                     InfoRow("Zustand", coffeeDiagnosis(hc))
                     ActionRow("Zustand neu laden") { app.homeConnect.refreshNow() }
                     if (hcSecret.isNotBlank()) ActionRow("Secret prüfen") { app.homeConnect.verifySecret() }
@@ -293,6 +300,14 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 }
                 Note(bgMsg.ifBlank { null }, warn = true)
             }
+            // ---------------- Über
+            Header("Über Smarthome TV")
+            InfoRow("Version", "${app.updater.currentVersion} (${app.updater.currentCode})")
+            ActionRow(if (upd.checking) "Suche …" else "Nach Updates suchen") { app.updater.check() }
+            if (upd.newer) ActionRow(upd.downloading?.let { "Lade … $it %" } ?: "Update auf ${upd.latest} installieren") { app.updater.install() }
+            Note(upd.message)
+            EditRow("GitHub-Token (privates Repo)", prefs.githubToken, secret = true) { prefs.githubToken = it }
+            Note("Updates kommen aus den Releases von github.com/Nioet/smarthome-tv. Solange das Repo privat ist, braucht die Suche einen Token mit Leserecht (fine-grained, nur „Contents: Read“).")
             Spacer(Modifier.height(20.dp))
         }
         when (pinFlow) {

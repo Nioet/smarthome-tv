@@ -75,6 +75,7 @@ class SummaryProvider : ContentProvider() {
             val s = c.status
             if (c.configured && c.online && s != null) {
                 out += Item("humidity", "Luftfeuchte", "${s.currentHumidity} %", "humidity")
+                out += Item("temperature", "Temperatur", "${num(s.temperature, 1)} °C", "temperature")
                 if (s.tankFull) alerts += "Wassertank voll"
             }
 

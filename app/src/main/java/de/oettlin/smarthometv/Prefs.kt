@@ -73,6 +73,10 @@ class Prefs(context: Context) {
     var hcDismissed: Set<String>
         get() = raw.getStringSet("hc_dismissed", emptySet()) ?: emptySet()
         set(v) = raw.edit().putStringSet("hc_dismissed", v.toSet()).apply()
+    /** Home-Connect-Geräte, die nicht auf der Startseite erscheinen sollen (haId). null = noch nie gesetzt. */
+    var hcHidden: Set<String>?
+        get() = if (raw.contains("hc_hidden")) raw.getStringSet("hc_hidden", emptySet()) else null
+        set(v) = raw.edit().putStringSet("hc_hidden", v ?: emptySet()).apply()
     var hcExpiresAt: Long
         get() = raw.getLong("hc_expires", 0L)
         set(v) = raw.edit().putLong("hc_expires", v).apply()
@@ -98,6 +102,11 @@ class Prefs(context: Context) {
     var ankerCountry: String
         get() = raw.getString("anker_country", "DE") ?: "DE"
         set(v) = raw.edit().putString("anker_country", v.trim().uppercase()).apply()
+
+    /** GitHub-Token mit Leserecht, nur nötig, solange das Repo privat ist (Update-Suche). */
+    var githubToken: String
+        get() = raw.getString("github_token", "") ?: ""
+        set(v) = raw.edit().putString("github_token", v.trim()).apply()
 
     // HomeKit-Brücke
     /** Mit Apple Home verbinden (HomeKit-Brücke). Ohne gespeicherten Wert: an, wenn schon gekoppelt. */

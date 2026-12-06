@@ -27,12 +27,29 @@ fun isReminder(key: String): Boolean {
 
 data class HcAppliance(val haId: String, val name: String, val brand: String, val type: String, val connected: Boolean)
 
+/** Ein beliebiges Home-Connect-Gerät (Geschirrspüler, Waschmaschine …) mit den allgemeinen Werten. */
+data class HcDevice(
+    val appliance: HcAppliance,
+    val power: String? = null,
+    val operation: String? = null,
+    val program: String? = null,
+    val progress: Int? = null,
+    val remaining: Int? = null,   // Sekunden
+    val door: String? = null,
+    val finished: Boolean = false,
+) {
+    val isOn get() = power?.endsWith(".On") == true
+    val running get() = operation?.endsWith(".Run") == true
+}
+
 data class HcState(
     val configured: Boolean = false,
     val loggedIn: Boolean = false,
     val login: HcLogin? = null,
     val appliance: HcAppliance? = null,
     val coffeeMakers: List<HcAppliance> = emptyList(), // alle Kaffeevollautomaten im Konto
+    val devices: Map<String, HcDevice> = emptyMap(),   // alle Geräte im Konto (haId → Werte)
+    val hidden: Set<String> = emptySet(),              // auf der Startseite ausgeblendet
     val power: String? = null,          // BSH.Common.EnumType.PowerState.On / Standby / Off
     val operation: String? = null,      // BSH.Common.EnumType.OperationState.Ready / Run / ...
     val remoteStart: Boolean = false,
@@ -62,7 +79,8 @@ data class HcState(
  */
 class HomeConnectController(private val prefs: Prefs, private val scope: CoroutineScope) {
 
-    private val _state = MutableStateFlow(HcState(configured = enabled(), loggedIn = loggedIn(), dismissed = prefs.hcDismissed))
+    private val _state = MutableStateFlow(HcState(configured = enabled(), loggedIn = loggedIn(), dismissed = prefs.hcDismissed,
+        hidden = prefs.hcHidden ?: emptySet()))
     val state: StateFlow<HcState> = _state.asStateFlow()
     private var job: Job? = null
     /** Wird aufgerufen, wenn das Gerät feststeht oder wechselt (HomeKit-Brücke neu aufbauen). */
@@ -221,7 +239,11 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
             HcAppliance(o.getString("haId"), o.optString("name", "Kaffeevollautomat"), o.optString("brand"),
                 o.optString("type"), o.optBoolean("connected"))
         }
-        update { it.copy(coffeeMakers = makers) }
+        val apps = all.map { o ->
+            HcAppliance(o.getString("haId"), o.optString("name", o.optString("type")), o.optString("brand"),
+                o.optString("type"), o.optBoolean("connected"))
+        }
+        update { s -> s.copy(coffeeMakers = makers, devices = apps.associate { a -> a.haId to (s.devices[a.haId]?.copy(appliance = a) ?: HcDevice(a)) }) }
         // Gewähltes Gerät; sonst das mit „WT“ im Namen, sonst das erste
         val a = makers.firstOrNull { it.haId == prefs.hcHaId }
             ?: makers.firstOrNull { "WT" in it.name }
@@ -231,6 +253,12 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
             return null
         }
         if (prefs.hcHaId != a.haId) prefs.hcHaId = a.haId
+        // Erstes Mal: weitere Kaffeevollautomaten (z. B. anderer Haushalt im selben Konto) ausblenden
+        if (prefs.hcHidden == null) {
+            val h = makers.filter { it.haId != a.haId }.map { it.haId }.toSet()
+            prefs.hcHidden = h
+            update { it.copy(hidden = h) }
+        }
         update { it.copy(appliance = a, error = null) }
         onApplianceChanged?.invoke()
         return a
@@ -247,8 +275,68 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
         start()
     }
 
+    /** Gerät auf der Startseite zeigen oder ausblenden. */
+    fun setHidden(haId: String, hide: Boolean) {
+        val h = if (hide) _state.value.hidden + haId else _state.value.hidden - haId
+        prefs.hcHidden = h
+        update { it.copy(hidden = h) }
+        if (!hide) scope.launch { runCatching { loadDevice(haId) } }
+    }
+
+    /** Allgemeine Werte eines (nicht gewählten) Geräts laden: Zustand, Einstellungen, laufendes Programm. */
+    private fun loadDevice(ha: String) {
+        val d = _state.value.devices[ha] ?: return
+        if (!d.appliance.connected) return
+        for ((path, field) in listOf("status" to "status", "settings" to "settings")) {
+            runCatching {
+                val arr = JSONObject(api("GET", "/api/homeappliances/$ha/$path")).getJSONObject("data").getJSONArray(field)
+                for (i in 0 until arr.length()) arr.getJSONObject(i).let { applyDevice(ha, it.getString("key"), it.opt("value")) }
+            }
+        }
+        runCatching {
+            val p = JSONObject(api("GET", "/api/homeappliances/$ha/programs/active")).getJSONObject("data")
+            applyDevice(ha, "BSH.Common.Root.ActiveProgram", p.optString("key"))
+            p.optJSONArray("options")?.let { o -> for (i in 0 until o.length()) o.getJSONObject(i).let { applyDevice(ha, it.getString("key"), it.opt("value")) } }
+        }
+    }
+
+    /** Allgemeine Werte für die Geräteliste (alle Geräte, auch der gewählte Kaffeevollautomat). */
+    private fun applyDevice(ha: String, key: String, value: Any?) {
+        val v = value?.toString()
+        update { s ->
+            val d = s.devices[ha] ?: return@update s
+            val n = when {
+                key == "BSH.Common.Setting.PowerState" -> d.copy(power = v)
+                key == "BSH.Common.Status.OperationState" -> d.copy(operation = v,
+                    finished = v?.endsWith(".Finished") == true,
+                    progress = if (v?.endsWith(".Run") == true) d.progress else null,
+                    remaining = if (v?.endsWith(".Run") == true || v?.endsWith(".DelayedStart") == true) d.remaining else null)
+                key == "BSH.Common.Status.DoorState" -> d.copy(door = v)
+                key == "BSH.Common.Root.ActiveProgram" -> d.copy(program = v?.takeIf { it.isNotBlank() && it != "null" })
+                key == "BSH.Common.Option.ProgramProgress" -> d.copy(progress = (value as? Number)?.toInt())
+                key == "BSH.Common.Option.RemainingProgramTime" -> d.copy(remaining = (value as? Number)?.toInt())
+                key == "BSH.Common.Event.ProgramFinished" -> d.copy(finished = v?.endsWith(".Present") == true)
+                else -> return@update s
+            }
+            s.copy(devices = s.devices + (ha to n))
+        }
+    }
+
+    /** Ein anderes Gerät ein- oder ausschalten (Kaffeevollautomat: Standby, sonst Aus). */
+    fun setDevicePower(ha: String, on: Boolean) = act {
+        val d = _state.value.devices[ha] ?: return@act
+        val value = if (on) "BSH.Common.EnumType.PowerState.On"
+            else if (d.appliance.type == "CoffeeMaker") "BSH.Common.EnumType.PowerState.Standby" else "BSH.Common.EnumType.PowerState.Off"
+        applyDevice(ha, "BSH.Common.Setting.PowerState", value)
+        api("PUT", "/api/homeappliances/$ha/settings/BSH.Common.Setting.PowerState",
+            JSONObject().put("data", JSONObject().put("key", "BSH.Common.Setting.PowerState").put("value", value)).toString())
+    }
+
     /** Einmal alles laden (nach dem Start und nach jedem Neuverbinden): wenige Anfragen. */
     private fun loadAll() {
+        // Sichtbare weitere Geräte
+        _state.value.devices.keys.filter { it != _state.value.appliance?.haId && it !in _state.value.hidden }
+            .forEach { runCatching { loadDevice(it) } }
         val ha = _state.value.appliance?.haId ?: return
         tryItems("/api/homeappliances/$ha/status", "status")
         tryItems("/api/homeappliances/$ha/settings", "settings")
@@ -277,8 +365,7 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
 
     /** Server-Sent Events: ein offener Kanal zählt nur als eine Anfrage. */
     private fun stream() {
-        val ha = _state.value.appliance?.haId ?: return
-        val c = URL("$BASE/api/homeappliances/$ha/events").openConnection() as HttpURLConnection
+        val c = URL("$BASE/api/homeappliances/events").openConnection() as HttpURLConnection
         c.setRequestProperty("Authorization", "Bearer ${token()}")
         c.setRequestProperty("Accept", "text/event-stream")
         c.connectTimeout = 15_000
@@ -287,21 +374,40 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
         if (c.responseCode !in 200..299) throw HttpError(c.responseCode, c.errorStream?.bufferedReader()?.readText() ?: "")
         update { s -> s.copy(appliance = s.appliance?.copy(connected = true)) }
         c.inputStream.bufferedReader().use { r ->
-            var event = ""
+            // Kanal für alle Geräte: "id:" nennt das Gerät (haId), "data:" folgt danach
+            var event = ""; var id = ""; val data = StringBuilder()
             while (true) {
                 val line = r.readLine() ?: break
                 when {
                     line.startsWith("event:") -> event = line.substring(6).trim()
-                    line.startsWith("data:") -> handle(event, line.substring(5).trim())
-                    line.isEmpty() -> event = ""
+                    line.startsWith("id:") -> id = line.substring(3).trim()
+                    line.startsWith("data:") -> data.append(line.substring(5).trim())
+                    line.isEmpty() -> {
+                        if (event.isNotEmpty()) handle(event, data.toString(), id)
+                        event = ""; id = ""; data.setLength(0)
+                    }
                 }
             }
         }
         c.disconnect()
     }
 
-    private fun handle(event: String, data: String) {
-        if (event != "KEEP-ALIVE") Log.d(TAG, "Ereignis $event")
+    private fun handle(event: String, data: String, ha: String) {
+        if (event != "KEEP-ALIVE") Log.d(TAG, "Ereignis $event ${ha.takeLast(6)}")
+        // Ereignisse anderer Geräte: nur die allgemeinen Werte
+        if (ha.isNotEmpty() && ha != _state.value.appliance?.haId) {
+            when (event) {
+                "CONNECTED", "PAIRED", "DISCONNECTED", "DEPAIRED" -> update { s ->
+                    val d = s.devices[ha] ?: return@update s
+                    s.copy(devices = s.devices + (ha to d.copy(appliance = d.appliance.copy(connected = event == "CONNECTED" || event == "PAIRED"))))
+                }.also { if (event == "CONNECTED" && ha !in _state.value.hidden) scope.launch { runCatching { loadDevice(ha) } } }
+                "STATUS", "NOTIFY", "EVENT" -> runCatching {
+                    val items = JSONObject(data).getJSONArray("items")
+                    for (i in 0 until items.length()) items.getJSONObject(i).let { applyDevice(ha, it.getString("key"), it.opt("value")) }
+                }
+            }
+            return
+        }
         when (event) {
             "CONNECTED", "PAIRED" -> { update { s -> s.copy(appliance = s.appliance?.copy(connected = true)) }; scope.launch { runCatching { loadAll() } } }
             "DISCONNECTED", "DEPAIRED" -> update { s -> s.copy(appliance = s.appliance?.copy(connected = false)) }
@@ -317,6 +423,7 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
     }
 
     private fun apply(key: String, value: Any?) {
+        _state.value.appliance?.haId?.let { applyDevice(it, key, value) }
         val v = value?.toString()
         Log.d(TAG, "Wert $key = $v")
         when {

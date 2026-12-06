@@ -4,6 +4,7 @@ import android.app.Application
 import de.oettlin.smarthometv.anker.AnkerController
 import de.oettlin.smarthometv.homeconnect.HomeConnectController
 import de.oettlin.smarthometv.tibber.TibberController
+import de.oettlin.smarthometv.update.Updater
 import de.oettlin.smarthometv.hue.HueController
 import de.oettlin.smarthometv.midea.ComfeeController
 import de.oettlin.smarthometv.service.BridgeService
@@ -34,6 +35,8 @@ class App : Application() {
     lateinit var tibber: TibberController
         private set
     lateinit var anker: AnkerController
+        private set
+    lateinit var updater: Updater
         private set
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -70,6 +73,7 @@ class App : Application() {
         homeConnect = HomeConnectController(prefs, scope)
         tibber = TibberController(prefs, scope)
         anker = AnkerController(prefs, scope)
+        updater = Updater(this, prefs, scope)
         // Kaffeevollautomat gefunden oder gewechselt: HomeKit-Brücke mit dem richtigen Namen neu aufbauen
         homeConnect.onApplianceChanged = {
             val name = homeConnect.state.value.appliance?.name

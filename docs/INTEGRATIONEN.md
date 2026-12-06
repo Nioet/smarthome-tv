@@ -1,4 +1,4 @@
-# Geplante Integrationen: Tado, Roborock, IKEA
+# Geplante Integrationen: Tado, Roborock, IKEA, homee
 
 Stand: Plan, noch nicht gebaut und nicht an echten Geräten geprüft. Angaben zu fremden Schnittstellen bitte vor dem Bau gegen die aktuelle Doku bzw. die genannten Open-Source-Projekte prüfen, sie ändern sich häufig.
 
@@ -72,10 +72,31 @@ Aufwand: hoch (Protokoll nachbauen, modellabhängig). Erst angehen, wenn IKEA un
 
 ---
 
+## homee – lokal über den homee-Würfel (Brain Cube)
+
+| | |
+|---|---|
+| Verbindung | lokal im Heimnetz: HTTP für die Anmeldung, danach eine WebSocket-Verbindung zum homee (Port 7681), über die Geräte und Änderungen laufen |
+| Anmeldung | Benutzername und Passwort des homee-Kontos einmalig; der homee gibt ein Zugangs-Token zurück, das die App speichert (Passwort danach nicht mehr nötig) |
+| Geräte | alles, was am homee hängt (Z-Wave, Zigbee, EnOcean …): Schalter, Dimmer, Steckdosen mit Verbrauch, Thermostate, Rollos, Sensoren (Temperatur, Feuchte, Tür/Fenster, Bewegung, Rauch, Wasser) |
+| Apple Home | homee verbindet sich nicht selbst mit Apple Home → Schalter **„In Apple Home zeigen“** pro Gerät anbieten (HAP-Java kennt Schalter, Lampe, Steckdose, Thermostat, Rollo, Sensoren) |
+| Vorbild | Python `pyHomee` (Home-Assistant-Integration „homee“): Anmeldung, Nachrichtenformat (`GET:nodes`, `PUT:attributes?…`), Attribut-Typen |
+
+Umsetzung:
+1. homee per IP eintragen (oder per Suche im Netz), Benutzer und Passwort, Token holen und speichern.
+2. WebSocket öffnen, `GET:nodes` → alle Geräte mit Attributen; danach kommen Änderungen von selbst.
+3. Attribut-Typen auf Kacheln abbilden: Schalten (an/aus), Dimmen (Helligkeit), Temperatur/Soll-Temperatur, Rollo-Position, Messwerte (W, kWh, °C, %).
+4. Räume („Gruppen“ bzw. Räume im homee) mit gleichnamigen Hue-Räumen zusammenführen.
+5. Pro Gerät „In Apple Home zeigen“; die Brücke bekommt dafür neue Gerätetypen.
+6. Kurzübersicht für Best Seat: z. B. offene Fenster, Raumtemperatur, Verbrauch einer Steckdose.
+
+Aufwand: mittel. Gut testbar, weil lokal – aber nur dort, wo ein homee steht.
+
 ## Reihenfolge (Vorschlag)
 
-1. IKEA Dirigera (lokal, gut testbar)
-2. Tado (Device Flow existiert schon in der App)
-3. Roborock
+1. homee (lokal, viele Geräte auf einmal)
+2. IKEA Dirigera (lokal, gut testbar)
+3. Tado (Device Flow existiert schon in der App)
+4. Roborock
 
 Getestet werden muss am Philips-TV mit den echten Geräten; für Rückmeldungen jeweils die Zeile „Zustand“ in den Einstellungen abfotografieren.

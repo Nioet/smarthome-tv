@@ -142,8 +142,10 @@ fun CoffeeDialog(app: App, s: HcState, onDismiss: () -> Unit) {
             }
             s.problems.forEach { Text("⚠ ${alertName(it)}", fontSize = 16.sp, color = BS.Warn) }
             s.hints.forEach { Text("Hinweis: ${alertName(it)}", fontSize = 15.sp, color = BS.TextDim) }
-            if (s.activeAlerts.isNotEmpty()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ChipButton("Meldungen ausblenden") { app.homeConnect.dismissAlerts() }
+                Text(if (s.activeAlerts.isEmpty()) "Gerade keine Meldung" else "${s.activeAlerts.size} Meldung(en)",
+                    fontSize = 14.sp, color = BS.TextDim)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChipButton(if (s.isOn) "Standby" else "Einschalten", selected = s.isOn, modifier = Modifier.focusRequester(focus)) {

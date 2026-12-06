@@ -13,6 +13,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -112,9 +116,12 @@ fun AccessoryTile(
 ) {
     // Konzentrisch wie bei Apple: Kachelradius = Symbolkreis-Radius (14) + Abstand (10)
     val shape = RoundedCornerShape(TILE_RADIUS)
+    // Nach langem OK schickt das System beim Loslassen noch einen Klick: den schlucken,
+    // sonst schaltet z. B. die Kaffeemaschine ein, obwohl man nur ins Menü wollte.
+    var longPressed by remember { mutableStateOf(false) }
     Surface(
-        onClick = onClick,
-        onLongClick = onLongClick,
+        onClick = { if (longPressed) longPressed = false else onClick() },
+        onLongClick = onLongClick?.let { lc -> { longPressed = true; lc() } },
         modifier = modifier.size(width = 156.dp, height = 96.dp),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
