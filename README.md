@@ -25,6 +25,7 @@ Smarthome TV stellt eine Kurzübersicht bereit (Stromverbrauch, Stromkosten, Str
 Schnittstelle: `content://de.oettlin.smarthometv.summary/status`, nur lesbar, eine Zeile pro Info (`key`, `label`, `text`, `icon`, `alert`, `updated`).
 
 **Räume:** Jedes Gerät lässt sich in den Einstellungen unter *Räume* einem anderen Raum zuordnen.
+Die Reihenfolge der Räume änderst du auf der Startseite: Stift-Symbol oben rechts, OK auf einen Raumnamen, mit den Pfeiltasten verschieben, OK zum Ablegen, Zurück zum Beenden.
 
 Geplante Erweiterungen (Tado, IKEA Dirigera, Roborock-Steuerung): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
 

@@ -117,6 +117,11 @@ class Prefs(context: Context) {
     fun roomOf(key: String): String? = raw.getString("room_$key", null)?.takeIf { it.isNotBlank() }
     fun setRoom(key: String, room: String?) = raw.edit().apply { if (room.isNullOrBlank()) remove("room_$key") else putString("room_$key", room) }.apply()
 
+    /** Reihenfolge der Räume auf der Startseite (Raumnamen). Räume, die hier fehlen, folgen danach in der Standardreihenfolge. */
+    var roomOrder: List<String>
+        get() = (raw.getString("room_order", "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(v) = raw.edit().putString("room_order", v.joinToString("\n")).apply()
+
     // homee (Würfel im Heimnetz)
     var homeeEnabled: Boolean
         get() = raw.getBoolean("homee_enabled", false)
