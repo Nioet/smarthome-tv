@@ -131,6 +131,26 @@ class Prefs(context: Context) {
         get() = raw.getString("homee_password", "") ?: ""
         set(v) = raw.edit().putString("homee_password", v).apply()
 
+    // Sonoff AirGuard via the eWeLink cloud (own developer app: AppID + AppSecret from dev.ewelink.cc)
+    var sonoffEnabled: Boolean
+        get() = raw.getBoolean("sonoff_enabled", false)
+        set(v) = raw.edit().putBoolean("sonoff_enabled", v).apply()
+    var sonoffEmail: String
+        get() = raw.getString("sonoff_email", "") ?: ""
+        set(v) = raw.edit().putString("sonoff_email", v.trim()).apply()
+    var sonoffPassword: String
+        get() = raw.getString("sonoff_password", "") ?: ""
+        set(v) = raw.edit().putString("sonoff_password", v).apply()
+    var sonoffCountryCode: String
+        get() = raw.getString("sonoff_country", "+49") ?: "+49"
+        set(v) = raw.edit().putString("sonoff_country", v.trim().let { if (it.startsWith("+")) it else "+$it" }).apply()
+    var sonoffAppId: String
+        get() = raw.getString("sonoff_appid", "") ?: ""
+        set(v) = raw.edit().putString("sonoff_appid", v.trim()).apply()
+    var sonoffAppSecret: String
+        get() = raw.getString("sonoff_appsecret", "") ?: ""
+        set(v) = raw.edit().putString("sonoff_appsecret", v.trim()).apply()
+
     // Roborock (Cloud der Roborock-App, Anmeldung per E-Mail-Code)
     var roborockEnabled: Boolean
         get() = raw.getBoolean("roborock_enabled", false)

@@ -13,6 +13,7 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |
 | **Anker SOLIX** (Solarbank/Powerstation) | Cloud (inoffiziell) | Solarleistung, Akkustand, Ausgang, Hausverbrauch – *experimentell* |
 | **homee** | lokal über den homee-Würfel | Schalter, Dimmer, Thermostate, Rollos, Sensoren – *neu, zum Testen* |
+| **Sonoff AirGuard** (Luftqualität) | Cloud (eWeLink, eigene Entwickler-App) | CO₂ bzw. PM2,5, Temperatur, Luftfeuchte als Kachel – *experimentell, zum Testen* |
 | **Roborock** | Cloud (inoffiziell, Anmeldung per E-Mail-Code) | Saugroboter: Zustand und Akku (alle 20 min); Steuern folgt – *neu, zum Testen* |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
@@ -87,6 +88,11 @@ Preise holt die App nur ein paarmal am Tag (Tibber bittet darum); mit einem **Pu
 „Anker nutzen“ einschalten, E-Mail und Passwort des Anker-App-Kontos eintragen, Land (z. B. `DE`).
 Die Schnittstelle ist nicht offiziell; sie ist nach [anker-solix-api](https://github.com/thomluther/anker-solix-api) nachgebaut. Das Passwort bleibt auf dem TV gespeichert,
 weil sich die Anmeldung alle paar Tage erneuert. Die Feldnamen der Anlage sind nicht dokumentiert: Stimmen Werte nicht, die Zeile „Felder“ in den Einstellungen abfotografieren.
+
+### Sonoff AirGuard (Luftqualität)
+Der AirGuard (SAWF-07P mit PM2,5/PM10, SAWF-08P mit CO₂) spricht Matter über WLAN und hat keinen lokalen eWeLink-Modus; die App liest ihn deshalb über die eWeLink-Cloud (alle 2 Minuten).
+Einstellungen → Sonoff AirGuard: E-Mail und Passwort der eWeLink-App, Ländervorwahl sowie AppID und AppSecret einer eigenen App von [dev.ewelink.cc](https://dev.ewelink.cc) (kostenlos) eintragen.
+Jeder AirGuard wird eine Kachel mit Messwerten; bei CO₂ über 1000 ppm oder PM2,5 über 25 µg/m³ wird sie als Warnung markiert. Die Feldnamen der Cloud sind nicht dokumentiert: Zeigen sich keine Werte, die Zeile „Felder“ in den Einstellungen abfotografieren.
 
 ### Apple Home
 „Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.

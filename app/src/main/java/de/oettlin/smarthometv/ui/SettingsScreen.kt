@@ -79,6 +79,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val upd by app.updater.state.collectAsStateWithLifecycle()
     val homee by app.homee.state.collectAsStateWithLifecycle()
     val robo by app.roborock.state.collectAsStateWithLifecycle()
+    val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
     var roboCode by remember { mutableStateOf("") }
@@ -144,6 +145,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus") { page = "comfee" }
                 PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus") { page = "homee" }
                 Header("Cloud")
+                PageRow("Sonoff AirGuard", if (modules.sonoff) (if (sonoff.devices.isNotEmpty()) "${sonoff.devices.size} Geräte" else "Nicht verbunden") else "Aus") { page = "sonoff" }
                 PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "hc" }
                 PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus") { page = "tibber" }
                 PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus") { page = "anker" }
@@ -271,6 +273,21 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 EditRow("Passwort", prefs.homeePassword, secret = true) { prefs.homeePassword = it; app.homee.applyEnabled() }
                 InfoRow("Status", if (homee.connected) "Verbunden · ${homee.nodes.size} Geräte" else homee.error ?: "Nicht verbunden")
                 Note("Lokal im Heimnetz (Port 7681). Das Passwort bleibt auf dem TV, damit sich die App nach einem Neustart des homee wieder anmelden kann.")
+            }
+            }
+
+            if (page == "sonoff") {
+            ToggleRow("Sonoff AirGuard nutzen", modules.sonoff) { prefs.sonoffEnabled = it; app.applyModules() }
+            if (modules.sonoff) {
+                EditRow("E-Mail (eWeLink-App)", prefs.sonoffEmail) { prefs.sonoffEmail = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("Passwort", prefs.sonoffPassword, secret = true) { prefs.sonoffPassword = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("Ländervorwahl (z. B. +49)", prefs.sonoffCountryCode) { prefs.sonoffCountryCode = it; app.sonoff.applyEnabled() }
+                EditRow("AppID (eWeLink-Entwickler)", prefs.sonoffAppId) { prefs.sonoffAppId = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("AppSecret", prefs.sonoffAppSecret, secret = true) { prefs.sonoffAppSecret = it; app.sonoff.applyEnabled(); app.applyModules() }
+                InfoRow("Status", if (sonoff.devices.isNotEmpty()) "Verbunden · ${sonoff.devices.size} Geräte" else sonoff.error ?: "Noch keine Daten")
+                Note("Liest den AirGuard über die eWeLink-Cloud (Abfrage alle 2 Minuten). Dafür unter dev.ewelink.cc kostenlos ein Entwicklerkonto anlegen, eine App erstellen und AppID und AppSecret hier eintragen. Der AirGuard hat keinen lokalen eWeLink-Modus. Experimentell: die Feldnamen der Messwerte sind nicht dokumentiert.")
+                Note(sonoff.rawKeys.ifBlank { null }?.let { "Felder: $it" })
+                Note(sonoff.error?.takeIf { sonoff.devices.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
             }
             }
 
@@ -606,7 +623,7 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
 }
 
 private fun pageTitle(page: String) = when (page) {
-    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
