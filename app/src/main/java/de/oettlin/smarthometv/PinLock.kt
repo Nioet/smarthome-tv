@@ -13,6 +13,8 @@ import javax.crypto.spec.PBEKeySpec
  */
 object PinLock {
     const val KEY = "pin_hash"
+    /** Length of the stored PIN (not secret enough to matter, lets the keypad confirm after the last digit). Never backed up. */
+    const val LEN_KEY = "pin_len"
     const val MIN = 4
     const val MAX = 8
     private const val ITER = 60_000
@@ -24,14 +26,17 @@ object PinLock {
 
     fun isSet(prefs: Prefs) = prefs.raw.getString(KEY, null) != null
 
+    /** Length of the PIN if known (set since this was added, or confirmed by one correct entry), else null. */
+    fun length(prefs: Prefs): Int? = prefs.raw.getInt(LEN_KEY, 0).takeIf { it in MIN..MAX && isSet(prefs) }
+
     fun set(prefs: Prefs, pin: String) {
         val salt = ByteArray(16).also(SecureRandom()::nextBytes)
-        prefs.raw.edit().putString(KEY, Base64.encodeToString(salt + hash(pin, salt), Base64.NO_WRAP)).apply()
+        prefs.raw.edit().putString(KEY, Base64.encodeToString(salt + hash(pin, salt), Base64.NO_WRAP)).putInt(LEN_KEY, pin.length).apply()
         fails = 0
     }
 
     fun clear(prefs: Prefs) {
-        prefs.raw.edit().remove(KEY).apply()
+        prefs.raw.edit().remove(KEY).remove(LEN_KEY).apply()
         fails = 0
     }
 
@@ -43,7 +48,7 @@ object PinLock {
         val stored = prefs.raw.getString(KEY, null) ?: return true
         val raw = Base64.decode(stored, Base64.NO_WRAP)
         val ok = MessageDigest.isEqual(raw.copyOfRange(16, raw.size), hash(pin, raw.copyOfRange(0, 16)))
-        if (ok) fails = 0
+        if (ok) { fails = 0; if (length(prefs) == null) prefs.raw.edit().putInt(LEN_KEY, pin.length).apply() }
         else if (++fails >= MAX_TRIES) { fails = 0; lockedUntil = System.currentTimeMillis() + LOCK_MS }
         return ok
     }

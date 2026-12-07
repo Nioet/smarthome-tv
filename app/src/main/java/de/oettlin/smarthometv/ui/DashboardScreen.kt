@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -39,7 +40,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,6 +106,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
     val firstTile = remember { FocusRequester() }
+    val gear = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
 
     Box(
@@ -118,11 +128,21 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.homee || !homee.configured || homee.nodes.isNotEmpty() || homee.error != null) &&
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null))
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, gear, onOpenSettings)
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
+            FlowRow(
+                Modifier.onPreviewKeyEvent { e ->
+                    if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionUp || e.key == Key.DirectionLeft)) {
+                        val dir = if (e.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Left
+                        if (!focusManager.moveFocus(dir)) runCatching { gear.requestFocus() }
+                        true
+                    } else false
+                },
+                horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
                 if (modules.hue && !hue.configured) {
                     Section("Licht") {
                         AccessoryTile(Icons.Rounded.Lightbulb, BS.Lamp, "Hue", "Einrichten", on = false, onClick = onOpenSettings)
@@ -162,13 +182,13 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 // ---------------------------------------------------------------- Kopfzeile
 
 @Composable
-private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, onOpenSettings: () -> Unit) {
+private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, gear: FocusRequester, onOpenSettings: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Spacer(Modifier.weight(1f))
             Spacer(Modifier.width(16.dp))
-            RoundIconButton(Icons.Rounded.Settings, onOpenSettings)
+            RoundIconButton(Icons.Rounded.Settings, Modifier.focusRequester(gear), onOpenSettings)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             comfee.status?.let { s ->
@@ -188,10 +208,10 @@ private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettl
 }
 
 @Composable
-private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
+private fun RoundIconButton(icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(42.dp),
+        modifier = modifier.size(42.dp),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.10f),
@@ -218,7 +238,8 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.Text, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+        // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
 }
 

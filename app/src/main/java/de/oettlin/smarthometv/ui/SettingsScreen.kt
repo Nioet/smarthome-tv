@@ -403,7 +403,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         }
         pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
         when (pinFlow) {
-            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }) { pin ->
+            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }, autoLen = PinLock.length(prefs), focusOkAtMin = PinLock.length(prefs) == null) { pin ->
                 if (PinLock.verify(prefs, pin)) {
                     if (pinFlow == "old-remove") { PinLock.clear(prefs); pinMsg = "PIN entfernt"; pinFlow = "" }
                     else { pinFirst = ""; pinFlow = "new" }

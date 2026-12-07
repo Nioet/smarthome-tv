@@ -45,25 +45,32 @@ import kotlinx.coroutines.delay
  * [onSubmit] returns an error text to show (and clears the entry), or null when accepted (the entry is cleared either way).
  */
 @Composable
-fun PinDialog(title: String, hint: String, onCancel: () -> Unit, onSubmit: (String) -> String?) {
+fun PinDialog(title: String, hint: String, onCancel: () -> Unit, autoLen: Int? = null, focusOkAtMin: Boolean = false, onSubmit: (String) -> String?) {
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        PinPad(title, hint, onCancel, onSubmit)
+        PinPad(title, hint, onCancel, autoLen, focusOkAtMin, onSubmit)
     }
 }
 
 @Composable
-fun PinPad(title: String, hint: String, onCancel: () -> Unit, onSubmit: (String) -> String?) {
+fun PinPad(title: String, hint: String, onCancel: () -> Unit, autoLen: Int? = null, focusOkAtMin: Boolean = false, onSubmit: (String) -> String?) {
     var pin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     val first = remember { FocusRequester() }
+    val okKey = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(50); runCatching { first.requestFocus() } }
 
-    fun add(d: String) { if (pin.length < PinLock.MAX) { pin += d; error = null } }
     fun back() { pin = pin.dropLast(1); error = null }
     fun submit() {
         if (pin.length < PinLock.MIN) { error = "Mindestens ${PinLock.MIN} Ziffern"; return }
         error = onSubmit(pin)
         pin = ""
+    }
+    fun add(d: String) {
+        if (pin.length >= PinLock.MAX) return
+        pin += d; error = null
+        // Known PIN length: the last digit confirms by itself. Otherwise jump to OK once a valid length is reached.
+        if (autoLen != null) { if (pin.length == autoLen) submit() }
+        else if (focusOkAtMin && pin.length >= PinLock.MIN) runCatching { okKey.requestFocus() }
     }
 
     Column(
@@ -100,7 +107,7 @@ fun PinPad(title: String, hint: String, onCancel: () -> Unit, onSubmit: (String)
         rows.forEachIndexed { r, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 row.forEachIndexed { c, k ->
-                    val mod = if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier
+                    val mod = if (r == 0 && c == 0) Modifier.focusRequester(first) else if (k == "OK") Modifier.focusRequester(okKey) else Modifier
                     PadKey(k, mod) { when (k) { "⌫" -> back(); "OK" -> submit(); else -> add(k) } }
                 }
             }
@@ -134,7 +141,8 @@ private fun PadKey(label: String, modifier: Modifier, onClick: () -> Unit) {
 @Composable
 fun PinGate(app: de.oettlin.smarthometv.App, onUnlocked: () -> Unit, onCancel: () -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        PinPad("Einstellungen", "PIN eingeben", onCancel) { pin ->
+        val len = PinLock.length(app.prefs)
+        PinPad("Einstellungen", "PIN eingeben", onCancel, autoLen = len, focusOkAtMin = len == null) { pin ->
             if (PinLock.verify(app.prefs, pin)) { onUnlocked(); null }
             else PinLock.lockLeftSec().let { if (it > 0) "Zu viele Versuche – gesperrt für $it s" else "Falscher PIN" }
         }
