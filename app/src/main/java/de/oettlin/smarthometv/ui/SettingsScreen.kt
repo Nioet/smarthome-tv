@@ -410,7 +410,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     null
                 } else PinLock.lockLeftSec().let { if (it > 0) "Gesperrt für $it s" else "Falscher PIN" }
             }
-            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.MIN} bis ${PinLock.MAX} Ziffern", { pinFlow = "" }) { pin ->
+            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.NEW_LEN} Ziffern", { pinFlow = "" }, autoLen = PinLock.NEW_LEN) { pin ->
                 if (pinFirst.isEmpty()) { pinFirst = pin; null }
                 else if (pin == pinFirst) { PinLock.set(prefs, pin); pinMsg = "PIN gesetzt"; pinFlow = ""; pinFirst = ""; null }
                 else { pinFirst = ""; "Stimmt nicht überein – neu beginnen" }

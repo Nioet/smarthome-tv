@@ -16,7 +16,9 @@ object PinLock {
     /** Length of the stored PIN (not secret enough to matter, lets the keypad confirm after the last digit). Never backed up. */
     const val LEN_KEY = "pin_len"
     const val MIN = 4
-    const val MAX = 8
+    const val MAX = 8 // still accepted for PINs set by older versions
+    /** New PINs are always this long. */
+    const val NEW_LEN = 4
     private const val ITER = 60_000
     private const val MAX_TRIES = 5
     private const val LOCK_MS = 60_000L
