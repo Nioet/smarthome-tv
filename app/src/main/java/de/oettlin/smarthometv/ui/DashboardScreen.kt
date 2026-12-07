@@ -245,8 +245,9 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
     Box(modifier.layout { measurable, constraints ->
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
-        val minScale = maxW / rowWidthDp(7).dp.toPx()
+        val minScale = (maxW / rowWidthDp(7).dp.toPx()).coerceAtMost(1f) // auf 4K-TVs wären 7 Kacheln schon bei >1 voll: nie min > max
         val s = if (tilesPerRow > 0) (maxW / rowWidthDp(tilesPerRow).dp.toPx()).coerceIn(0.4f, 1.4f) else scale
+        // Höhe nur im Scroll-Modus begrenzen; die Modifier-Kette bleibt in beiden Modi gleich (siehe unten).
         val inner = if (scroll) androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = (maxH / s).toInt())
                     else androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt())
         val p = measurable.measure(inner)
@@ -268,7 +269,9 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
             }
         }
     }) {
-        Box(if (scroll) Modifier.verticalScroll(scrollState) else Modifier) { content() }
+        // Immer dieselbe Modifier-Kette: Wechselte sie mitten im Betrieb (Automatisch schaltet erst nach dem Messen aufs Scrollen),
+        // verlor Compose den Fokus-Zustand und die nächste Pfeiltaste warf "ActiveParent must have a focusedChild".
+        Box(Modifier.verticalScroll(scrollState, enabled = scroll)) { content() }
     }
 }
 
