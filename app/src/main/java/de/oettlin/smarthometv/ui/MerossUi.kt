@@ -9,7 +9,7 @@ import de.oettlin.smarthometv.meross.MerossChannel
 /** Status line of a Meross tile. */
 fun merossStatus(c: MerossChannel): String = when {
     !c.reachable -> "Nicht erreichbar"
-    c.on -> c.power?.takeIf { it >= 1.0 }?.let { "An · ${watts(it)}" } ?: "An"
+    c.on -> c.power?.let { "An · ${if (it < 10.0) java.lang.String.format(java.util.Locale.GERMANY, "%.1f W", it) else watts(it)}" } ?: "An"
     else -> "Aus"
 }
 

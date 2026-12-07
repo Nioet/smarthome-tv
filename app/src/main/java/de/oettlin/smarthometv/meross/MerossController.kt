@@ -206,9 +206,9 @@ class MerossController(private val prefs: Prefs, private val scope: CoroutineSco
         return out
     }
 
-    /** The Meross app keeps names in the cloud only, so the tile shows the model and the address. */
+    /** The Meross app keeps names in the cloud only, so the tile shows the model (e.g. MSS315) and the address. */
     private fun channelName(di: DeviceInfo, host: String, ch: Int, single: Boolean) =
-        if (single) "Meross ${di.type} $host" else "Meross ${di.type} $host · ${ch}"
+        if (single) "Steckdose ${di.type} ($host)" else "Meross ${di.type} $host · ${ch}"
 
     // ------------------------------------------------------------ One-time key lookup (cloud)
 
