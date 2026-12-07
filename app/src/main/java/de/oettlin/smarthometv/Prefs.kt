@@ -142,6 +142,17 @@ class Prefs(context: Context) {
         get() = raw.getString("shelly_password", "") ?: ""
         set(v) = raw.edit().putString("shelly_password", v).apply()
 
+    // Meross (local after a one-time key lookup): comma-separated IPs, account key from the Meross cloud (the password is never stored)
+    var merossEnabled: Boolean
+        get() = raw.getBoolean("meross_enabled", false)
+        set(v) = raw.edit().putBoolean("meross_enabled", v).apply()
+    var merossHosts: String
+        get() = raw.getString("meross_hosts", "") ?: ""
+        set(v) = raw.edit().putString("meross_hosts", v.trim()).apply()
+    var merossKey: String
+        get() = raw.getString("meross_key", "") ?: ""
+        set(v) = raw.edit().putString("meross_key", v.trim()).apply()
+
     // Roborock (Cloud der Roborock-App, Anmeldung per E-Mail-Code)
     var roborockEnabled: Boolean
         get() = raw.getBoolean("roborock_enabled", false)

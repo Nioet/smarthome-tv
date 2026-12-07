@@ -80,6 +80,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val homee by app.homee.state.collectAsStateWithLifecycle()
     val robo by app.roborock.state.collectAsStateWithLifecycle()
     val shelly by app.shelly.state.collectAsStateWithLifecycle()
+    val meross by app.meross.state.collectAsStateWithLifecycle()
+    var merossMail by remember { mutableStateOf("") }
+    var merossPw by remember { mutableStateOf("") }
+    var merossMfa by remember { mutableStateOf("") }
+    var merossRegion by remember { mutableStateOf("eu") }
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
     var roboCode by remember { mutableStateOf("") }
@@ -145,6 +150,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus") { page = "comfee" }
                 PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus") { page = "homee" }
                 PageRow("Shelly", if (modules.shelly) (if (shelly.channels.isNotEmpty()) "${shelly.channels.size} Schalter" else "Nicht verbunden") else "Aus") { page = "shelly" }
+                PageRow("Meross", if (modules.meross) (if (meross.channels.isNotEmpty()) "${meross.channels.size} Steckdosen" else "Nicht verbunden") else "Aus") { page = "meross" }
                 Header("Cloud")
                 PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "hc" }
                 PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus") { page = "tibber" }
@@ -284,6 +290,28 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 InfoRow("Status", if (shelly.channels.isNotEmpty()) "Verbunden · ${shelly.channels.size} Schalter" else shelly.error ?: "Nicht verbunden")
                 Note(shelly.error?.takeIf { shelly.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
                 Note("Lokal im Heimnetz, ohne Cloud. Unterstützt Shelly Plus/Pro (Gen2 und neuer) und Gen1. Die IP-Adresse im Router fest vergeben, damit sie sich nicht ändert. Hat das Gerät ein Passwort (Benutzer admin), hier eintragen; es gilt für alle Shellys. Namen kommen aus der Shelly-App.")
+            }
+            }
+
+            if (page == "meross") {
+            ToggleRow("Meross nutzen", modules.meross) { prefs.merossEnabled = it; app.applyModules() }
+            if (modules.meross) {
+                EditRow("IP-Adressen (mit Komma getrennt)", prefs.merossHosts) { prefs.merossHosts = it; app.meross.applyEnabled() }
+                InfoRow("Schlüssel", if (prefs.merossKey.isBlank()) "Fehlt" else "Gespeichert")
+                EditRow("Meross-Konto: E-Mail", merossMail) { merossMail = it }
+                EditRow("Meross-Konto: Passwort", merossPw, secret = true) { merossPw = it }
+                ToggleRow("Region: Europa", merossRegion == "eu") { merossRegion = "eu" }
+                ToggleRow("Region: USA", merossRegion == "us") { merossRegion = "us" }
+                ToggleRow("Region: Asien/Pazifik", merossRegion == "ap") { merossRegion = "ap" }
+                if (meross.mfaNeeded) EditRow("Zwei-Faktor-Code", merossMfa) { merossMfa = it }
+                ActionRow(if (meross.keyBusy) "Einen Moment …" else "Schlüssel aus Meross-Konto holen", enabled = !meross.keyBusy && merossMail.isNotBlank() && merossPw.isNotBlank()) {
+                    app.meross.fetchKey(merossMail, merossPw, merossRegion, merossMfa)
+                    merossPw = ""
+                }
+                Note(meross.keyMessage)
+                InfoRow("Status", if (meross.channels.isNotEmpty()) "Verbunden · ${meross.channels.size} Steckdosen" else meross.error ?: "Nicht verbunden")
+                Note(meross.error?.takeIf { meross.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
+                Note("Die Steckdosen werden lokal im Heimnetz gesteuert. Nur einmal wird der Schlüssel aus dem Meross-Konto gebraucht; das Passwort wird nicht gespeichert, die Anmeldung wird danach beendet. IP-Adressen im Router fest vergeben. Namen aus der Meross-App gibt es lokal nicht, die Kacheln heißen nach Modell und Adresse.")
             }
             }
 
@@ -619,7 +647,7 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
 }
 
 private fun pageTitle(page: String) = when (page) {
-    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
