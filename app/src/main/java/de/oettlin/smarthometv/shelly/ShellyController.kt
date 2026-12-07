@@ -44,7 +44,7 @@ data class ShellyState(
 )
 
 /** What we learn once per device: generation and the names set in the Shelly app / web UI. */
-private data class DeviceInfo(val gen: Int, val deviceName: String?, val channelNames: Map<Int, String>)
+private data class DeviceInfo(val gen: Int, val deviceName: String?, val channelNames: Map<Int, String>, val roller: Boolean = false)
 
 /**
  * Shelly devices (flush-mounted switches such as Plus 1/1PM/2PM, Pro 1/2/4PM, Gen1 Shelly 1/2.5) over the local network, no cloud.
@@ -149,7 +149,7 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
             val st = get(host, "/settings")
             val names = HashMap<Int, String>()
             st.optJSONArray("relays")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }?.let { names[i] = it } }
-            DeviceInfo(gen, st.optString("name").takeIf { it.isNotBlank() && it != "null" }, names)
+            DeviceInfo(gen, st.optString("name").takeIf { it.isNotBlank() && it != "null" }, names, roller = st.optString("mode") == "roller")
         }
         info[host] = di
         return di
@@ -157,6 +157,8 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
 
     private fun readHost(host: String): List<ShellyChannel> {
         val di = info[host] ?: detect(host)
+        // A Shelly 2.5 in roller (shutter) mode has no switchable relays; shutters are not supported yet
+        if (di.roller) throw Exception("Rollermodus wird nicht unterstützt")
         val out = ArrayList<ShellyChannel>()
         if (di.gen >= 2) {
             val st = get(host, "/rpc/Shelly.GetStatus")
