@@ -131,6 +131,17 @@ class Prefs(context: Context) {
         get() = raw.getString("homee_password", "") ?: ""
         set(v) = raw.edit().putString("homee_password", v).apply()
 
+    // Shelly (local, no cloud): comma-separated IPs or host names, optional device password (user "admin")
+    var shellyEnabled: Boolean
+        get() = raw.getBoolean("shelly_enabled", false)
+        set(v) = raw.edit().putBoolean("shelly_enabled", v).apply()
+    var shellyHosts: String
+        get() = raw.getString("shelly_hosts", "") ?: ""
+        set(v) = raw.edit().putString("shelly_hosts", v.trim()).apply()
+    var shellyPassword: String
+        get() = raw.getString("shelly_password", "") ?: ""
+        set(v) = raw.edit().putString("shelly_password", v).apply()
+
     // Roborock (Cloud der Roborock-App, Anmeldung per E-Mail-Code)
     var roborockEnabled: Boolean
         get() = raw.getBoolean("roborock_enabled", false)

@@ -6,6 +6,7 @@ import de.oettlin.smarthometv.homeconnect.HomeConnectController
 import de.oettlin.smarthometv.tibber.TibberController
 import de.oettlin.smarthometv.homee.HomeeController
 import de.oettlin.smarthometv.roborock.RoborockController
+import de.oettlin.smarthometv.shelly.ShellyController
 import de.oettlin.smarthometv.update.Updater
 import de.oettlin.smarthometv.hue.HueController
 import de.oettlin.smarthometv.midea.ComfeeController
@@ -44,6 +45,8 @@ class App : Application() {
         private set
     lateinit var roborock: RoborockController
         private set
+    lateinit var shelly: ShellyController
+        private set
     /** Zählt hoch, wenn der Nutzer ein Gerät einem anderen Raum zuordnet (Startseite neu aufbauen). */
     val roomChanges = MutableStateFlow(0)
     /** Kacheln pro Reihe (für die Startseite beobachtbar). */
@@ -54,14 +57,14 @@ class App : Application() {
     /** Welche Funktionen eingeschaltet sind (für die Oberfläche). */
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
                        val tibber: Boolean = false, val anker: Boolean = false,
-                       val homee: Boolean = false, val roborock: Boolean = false) {
-        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock
+                       val homee: Boolean = false, val roborock: Boolean = false, val shelly: Boolean = false) {
+        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly
     }
     lateinit var modules: MutableStateFlow<Modules>
         private set
 
     private fun readModules() = Modules(prefs.comfeeEnabled, prefs.hueEnabled, prefs.hcEnabled, prefs.homekitEnabled,
-        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled)
+        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled)
 
     /** Nach dem Ein- oder Ausschalten einer Funktion alles neu ausrichten. */
     fun applyModules() {
@@ -73,6 +76,7 @@ class App : Application() {
         anker.applyEnabled()
         homee.applyEnabled()
         roborock.applyEnabled()
+        shelly.applyEnabled()
         BridgeService.restart(this)
     }
 
@@ -89,6 +93,7 @@ class App : Application() {
         updater = Updater(this, prefs, scope)
         homee = HomeeController(prefs, scope)
         roborock = RoborockController(prefs, scope)
+        shelly = ShellyController(prefs, scope)
         // Kaffeevollautomat gefunden oder gewechselt: HomeKit-Brücke mit dem richtigen Namen neu aufbauen
         homeConnect.onApplianceChanged = {
             val name = homeConnect.state.value.appliance?.name

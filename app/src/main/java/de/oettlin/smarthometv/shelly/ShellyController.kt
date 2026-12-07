@@ -1,0 +1,225 @@
+package de.oettlin.smarthometv.shelly
+
+import android.util.Log
+import de.oettlin.smarthometv.Prefs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import okhttp3.Authenticator
+import okhttp3.Credentials
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.Route
+import org.json.JSONObject
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.TimeUnit
+
+/** One relay channel of a Shelly device (a Shelly 2PM or Pro 2 has two, a Shelly 1 one). */
+data class ShellyChannel(
+    val host: String,
+    val index: Int,
+    val name: String,
+    val on: Boolean,
+    /** Current power in watts, null when the device has no power meter. */
+    val power: Double?,
+    val reachable: Boolean,
+) {
+    val key get() = "$host/$index"
+}
+
+data class ShellyState(
+    val configured: Boolean = false,
+    val channels: List<ShellyChannel> = emptyList(),
+    val error: String? = null,
+)
+
+/** What we learn once per device: generation and the names set in the Shelly app / web UI. */
+private data class DeviceInfo(val gen: Int, val deviceName: String?, val channelNames: Map<Int, String>)
+
+/**
+ * Shelly devices (flush-mounted switches such as Plus 1/1PM/2PM, Pro 1/2/4PM, Gen1 Shelly 1/2.5) over the local network, no cloud.
+ *  - Gen2+ (Plus/Pro/Gen3): JSON-RPC over HTTP, `Shelly.GetStatus` and `Switch.Set`.
+ *  - Gen1: `/status`, `/settings` and `/relay/<n>?turn=on|off`.
+ * The generation is detected per device through `/shelly` (Gen1 has no "gen" field).
+ * Devices are polled every few seconds; a toggle updates the tile immediately and then re-reads the device.
+ * Authentication (if enabled on the device, user "admin"): HTTP digest (Gen2+) or basic (Gen1), one password for all devices.
+ */
+class ShellyController(private val prefs: Prefs, private val scope: CoroutineScope) {
+
+    private val _state = MutableStateFlow(ShellyState(configured = isConfigured()))
+    val state: StateFlow<ShellyState> = _state.asStateFlow()
+    private var pollJob: Job? = null
+    private val info = HashMap<String, DeviceInfo>()
+    private val http = OkHttpClient.Builder()
+        .callTimeout(5, TimeUnit.SECONDS)
+        .authenticator(ShellyAuth { prefs.shellyPassword })
+        .build()
+
+    init { startPolling() }
+
+    private fun hosts() = prefs.shellyHosts.split(',', ';', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+
+    private fun isConfigured() = prefs.shellyEnabled && hosts().isNotEmpty()
+
+    /** Called after settings changed: forget cached device info and restart polling. */
+    fun applyEnabled() {
+        info.clear()
+        _state.value = ShellyState(configured = isConfigured())
+        startPolling()
+    }
+
+    private fun startPolling() {
+        pollJob?.cancel()
+        if (!isConfigured()) return
+        pollJob = scope.launch {
+            while (isActive) {
+                refresh()
+                delay(POLL_MS)
+            }
+        }
+    }
+
+    private suspend fun refresh() {
+        val list = hosts()
+        val results = coroutineScope { list.map { h -> async { h to runCatching { readHost(h) } } }.awaitAll() }
+        val channels = ArrayList<ShellyChannel>()
+        val errors = ArrayList<String>()
+        results.forEach { (host, r) ->
+            r.onSuccess { channels += it }.onFailure {
+                Log.w(TAG, "Lesen $host", it)
+                errors += "$host: ${it.message ?: it.javaClass.simpleName}"
+                // Keep the last known channels but mark them unreachable
+                channels += _state.value.channels.filter { c -> c.host == host }.map { c -> c.copy(reachable = false) }
+            }
+        }
+        _state.value = ShellyState(configured = true, channels = channels, error = errors.firstOrNull())
+    }
+
+    /** Switch one channel on or off. */
+    fun set(channel: ShellyChannel, on: Boolean) {
+        _state.value = _state.value.copy(channels = _state.value.channels.map { if (it.key == channel.key) it.copy(on = on) else it })
+        scope.launch {
+            try {
+                val gen = info[channel.host]?.gen ?: detect(channel.host).gen
+                val path = if (gen >= 2) "/rpc/Switch.Set?id=${channel.index}&on=$on" else "/relay/${channel.index}?turn=${if (on) "on" else "off"}"
+                get(channel.host, path)
+            } catch (e: Exception) {
+                Log.w(TAG, "Schalten", e)
+                _state.value = _state.value.copy(error = "${channel.host}: ${e.message ?: "Schalten fehlgeschlagen"}")
+            }
+            refresh()
+        }
+    }
+
+    // ------------------------------------------------------------ Reading
+
+    private fun get(host: String, path: String): JSONObject {
+        val req = Request.Builder().url("http://$host$path").build()
+        http.newCall(req).execute().use { resp ->
+            if (resp.code == 401) throw Exception("Passwort falsch oder fehlt")
+            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+            return JSONObject(resp.body?.string() ?: "{}")
+        }
+    }
+
+    private fun detect(host: String): DeviceInfo {
+        val gen = get(host, "/shelly").optInt("gen", 1)
+        val di = if (gen >= 2) {
+            val cfg = get(host, "/rpc/Shelly.GetConfig")
+            val names = HashMap<Int, String>()
+            cfg.keys().forEach { k ->
+                if (k.startsWith("switch:")) {
+                    val n = cfg.optJSONObject(k)?.optString("name").orEmpty()
+                    if (n.isNotBlank() && n != "null") names[k.removePrefix("switch:").toInt()] = n
+                }
+            }
+            val dn = cfg.optJSONObject("sys")?.optJSONObject("device")?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }
+            DeviceInfo(gen, dn, names)
+        } else {
+            val st = get(host, "/settings")
+            val names = HashMap<Int, String>()
+            st.optJSONArray("relays")?.let { a -> for (i in 0 until a.length()) a.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() && it != "null" }?.let { names[i] = it } }
+            DeviceInfo(gen, st.optString("name").takeIf { it.isNotBlank() && it != "null" }, names)
+        }
+        info[host] = di
+        return di
+    }
+
+    private fun readHost(host: String): List<ShellyChannel> {
+        val di = info[host] ?: detect(host)
+        val out = ArrayList<ShellyChannel>()
+        if (di.gen >= 2) {
+            val st = get(host, "/rpc/Shelly.GetStatus")
+            val switchKeys = st.keys().asSequence().filter { it.startsWith("switch:") }.sortedBy { it.removePrefix("switch:").toIntOrNull() ?: 0 }.toList()
+            switchKeys.forEach { k ->
+                val i = k.removePrefix("switch:").toIntOrNull() ?: return@forEach
+                val sw = st.getJSONObject(k)
+                out += ShellyChannel(host, i, channelName(host, di, i, switchKeys.size),
+                    sw.optBoolean("output"), if (sw.has("apower")) sw.optDouble("apower") else null, true)
+            }
+        } else {
+            val st = get(host, "/status")
+            val relays = st.optJSONArray("relays")
+            val meters = st.optJSONArray("meters")
+            if (relays != null) for (i in 0 until relays.length()) {
+                out += ShellyChannel(host, i, channelName(host, di, i, relays.length()),
+                    relays.getJSONObject(i).optBoolean("ison"), meters?.optJSONObject(i)?.takeIf { it.has("power") }?.optDouble("power"), true)
+            }
+        }
+        if (out.isEmpty()) throw Exception("Kein Schaltkanal gefunden")
+        return out
+    }
+
+    /** Own channel name, else device name (with "2" etc. for multi-channel devices), else the address. */
+    private fun channelName(host: String, di: DeviceInfo, index: Int, count: Int): String =
+        di.channelNames[index] ?: di.deviceName?.let { if (count > 1) "$it ${index + 1}" else it } ?: if (count > 1) "Shelly $host ${index + 1}" else "Shelly $host"
+
+    private companion object {
+        const val TAG = "Shelly"
+        const val POLL_MS = 5_000L
+    }
+}
+
+/**
+ * Answers a 401 from a Shelly: Gen1 asks for Basic, Gen2+ for Digest with SHA-256 (RFC 7616).
+ * Gives up after one try, so a wrong password does not loop.
+ */
+private class ShellyAuth(private val password: () -> String) : Authenticator {
+    private val random = SecureRandom()
+
+    override fun authenticate(route: Route?, response: Response): Request? {
+        if (response.request.header("Authorization") != null) return null
+        val pw = password()
+        if (pw.isEmpty()) return null
+        val challenge = response.header("WWW-Authenticate") ?: return null
+        if (challenge.startsWith("Basic", ignoreCase = true)) {
+            return response.request.newBuilder().header("Authorization", Credentials.basic(USER, pw)).build()
+        }
+        if (!challenge.startsWith("Digest", ignoreCase = true)) return null
+        val p = Regex("""(\w+)="?([^",]*)"?""").findAll(challenge.substringAfter(' ')).associate { it.groupValues[1].lowercase() to it.groupValues[2] }
+        val realm = p["realm"] ?: return null
+        val nonce = p["nonce"] ?: return null
+        val algo = p["algorithm"] ?: "SHA-256"
+        val uri = response.request.url.encodedPath + (response.request.url.encodedQuery?.let { "?$it" } ?: "")
+        val cnonce = ByteArray(8).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+        val nc = "00000001"
+        fun h(s: String) = MessageDigest.getInstance(if (algo.equals("MD5", true)) "MD5" else "SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }
+        val ha1 = h("$USER:$realm:$pw")
+        val ha2 = h("${response.request.method}:$uri")
+        val resp = h("$ha1:$nonce:$nc:$cnonce:auth:$ha2")
+        val header = "Digest username=\"$USER\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\", algorithm=$algo, qop=auth, nc=$nc, cnonce=\"$cnonce\", response=\"$resp\""
+        return response.request.newBuilder().header("Authorization", header).build()
+    }
+
+    private companion object { const val USER = "admin" }
+}

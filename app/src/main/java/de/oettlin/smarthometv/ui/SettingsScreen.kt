@@ -79,6 +79,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val upd by app.updater.state.collectAsStateWithLifecycle()
     val homee by app.homee.state.collectAsStateWithLifecycle()
     val robo by app.roborock.state.collectAsStateWithLifecycle()
+    val shelly by app.shelly.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
     var roboCode by remember { mutableStateOf("") }
@@ -143,6 +144,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(first)) { page = "hue" }
                 PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus") { page = "comfee" }
                 PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus") { page = "homee" }
+                PageRow("Shelly", if (modules.shelly) (if (shelly.channels.isNotEmpty()) "${shelly.channels.size} Schalter" else "Nicht verbunden") else "Aus") { page = "shelly" }
                 Header("Cloud")
                 PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "hc" }
                 PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus") { page = "tibber" }
@@ -271,6 +273,17 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 EditRow("Passwort", prefs.homeePassword, secret = true) { prefs.homeePassword = it; app.homee.applyEnabled() }
                 InfoRow("Status", if (homee.connected) "Verbunden · ${homee.nodes.size} Geräte" else homee.error ?: "Nicht verbunden")
                 Note("Lokal im Heimnetz (Port 7681). Das Passwort bleibt auf dem TV, damit sich die App nach einem Neustart des homee wieder anmelden kann.")
+            }
+            }
+
+            if (page == "shelly") {
+            ToggleRow("Shelly nutzen", modules.shelly) { prefs.shellyEnabled = it; app.applyModules() }
+            if (modules.shelly) {
+                EditRow("IP-Adressen (mit Komma getrennt)", prefs.shellyHosts) { prefs.shellyHosts = it; app.shelly.applyEnabled() }
+                EditRow("Passwort (falls gesetzt)", prefs.shellyPassword, secret = true) { prefs.shellyPassword = it; app.shelly.applyEnabled() }
+                InfoRow("Status", if (shelly.channels.isNotEmpty()) "Verbunden · ${shelly.channels.size} Schalter" else shelly.error ?: "Nicht verbunden")
+                Note(shelly.error?.takeIf { shelly.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
+                Note("Lokal im Heimnetz, ohne Cloud. Unterstützt Shelly Plus/Pro (Gen2 und neuer) und Gen1. Die IP-Adresse im Router fest vergeben, damit sie sich nicht ändert. Hat das Gerät ein Passwort (Benutzer admin), hier eintragen; es gilt für alle Shellys. Namen kommen aus der Shelly-App.")
             }
             }
 
@@ -606,7 +619,7 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
 }
 
 private fun pageTitle(page: String) = when (page) {
-    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }

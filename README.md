@@ -13,6 +13,7 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |
 | **Anker SOLIX** (Solarbank/Powerstation) | Cloud (inoffiziell) | Solarleistung, Akkustand, Ausgang, Hausverbrauch – *experimentell* |
 | **homee** | lokal über den homee-Würfel | Schalter, Dimmer, Thermostate, Rollos, Sensoren – *neu, zum Testen* |
+| **Shelly** (Unterputz-Schalter) | lokal im WLAN, ohne Cloud (Gen2+ und Gen1) | Schalter an/aus pro Kanal, aktuelle Leistung, Namen aus der Shelly-App – *neu, zum Testen* |
 | **Roborock** | Cloud (inoffiziell, Anmeldung per E-Mail-Code) | Saugroboter: Zustand und Akku (alle 20 min); Steuern folgt – *neu, zum Testen* |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
@@ -87,6 +88,10 @@ Preise holt die App nur ein paarmal am Tag (Tibber bittet darum); mit einem **Pu
 „Anker nutzen“ einschalten, E-Mail und Passwort des Anker-App-Kontos eintragen, Land (z. B. `DE`).
 Die Schnittstelle ist nicht offiziell; sie ist nach [anker-solix-api](https://github.com/thomluther/anker-solix-api) nachgebaut. Das Passwort bleibt auf dem TV gespeichert,
 weil sich die Anmeldung alle paar Tage erneuert. Die Feldnamen der Anlage sind nicht dokumentiert: Stimmen Werte nicht, die Zeile „Felder“ in den Einstellungen abfotografieren.
+
+### Shelly (Unterputz-Schalter)
+Einstellungen → Shelly: einschalten, die IP-Adressen der Shellys eintragen (mit Komma getrennt, im Router am besten fest vergeben) und bei gesetztem Geräte-Passwort dieses eintragen (Benutzer `admin`, gilt für alle Shellys).
+Die App erkennt Gen2+ (Plus, Pro, Gen3) und Gen1 selbst. Jeder Schaltkanal wird eine Kachel (OK schaltet, bei Messung steht die Leistung dabei) und lässt sich wie alle Geräte einem Raum zuordnen.
 
 ### Apple Home
 „Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.
