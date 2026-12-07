@@ -91,7 +91,7 @@ weil sich die Anmeldung alle paar Tage erneuert. Die Feldnamen der Anlage sind n
 
 ### Shelly (Unterputz-Schalter)
 Einstellungen → Shelly: einschalten, die IP-Adressen der Shellys eintragen (mit Komma getrennt, im Router am besten fest vergeben) und bei gesetztem Geräte-Passwort dieses eintragen (Benutzer `admin`, gilt für alle Shellys).
-Die App erkennt Gen2+ (Plus, Pro, Gen3) und Gen1 selbst. Jeder Schaltkanal wird eine Kachel (OK schaltet, bei Messung steht die Leistung dabei) und lässt sich wie alle Geräte einem Raum zuordnen.
+Die App erkennt Gen2+ (Plus, Pro, Gen3) und Gen1 selbst. Ein Shelly 2.5 im Rollermodus erscheint als Rollladen (OK: auf/zu, während der Fahrt: Stopp). Jeder Schaltkanal wird eine Kachel (OK schaltet, bei Messung steht die Leistung dabei) und lässt sich wie alle Geräte einem Raum zuordnen.
 
 ### Apple Home
 „Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.

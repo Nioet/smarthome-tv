@@ -33,6 +33,13 @@ data class ShellyChannel(
     /** Current power in watts, null when the device has no power meter. */
     val power: Double?,
     val reachable: Boolean,
+    /** Gen1 Shelly 2.5 in roller (shutter) mode: one channel is one shutter, `on` is unused. */
+    val roller: Boolean = false,
+    /** Roller state: "stop", "open" or "close" (moving). */
+    val rollerState: String = "stop",
+    /** Roller position, 100 = fully open, null if the shutter is not calibrated. */
+    val position: Int? = null,
+    val lastDirection: String = "open",
 ) {
     val key get() = "$host/$index"
 }
@@ -105,6 +112,23 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
         _state.value = ShellyState(configured = true, channels = channels, error = errors.firstOrNull())
     }
 
+    /** Control a shutter: "open", "close" or "stop". */
+    fun roller(channel: ShellyChannel, action: String) {
+        _state.value = _state.value.copy(channels = _state.value.channels.map {
+            if (it.key == channel.key) it.copy(rollerState = if (action == "stop") "stop" else action) else it
+        })
+        scope.launch {
+            try {
+                get(channel.host, "/roller/${channel.index}?go=$action")
+            } catch (e: Exception) {
+                Log.w(TAG, "Rollladen", e)
+                _state.value = _state.value.copy(error = "${channel.host}: ${e.message ?: "Steuern fehlgeschlagen"}")
+            }
+            delay(500)
+            refresh()
+        }
+    }
+
     /** Switch one channel on or off. */
     fun set(channel: ShellyChannel, on: Boolean) {
         _state.value = _state.value.copy(channels = _state.value.channels.map { if (it.key == channel.key) it.copy(on = on) else it })
@@ -157,8 +181,6 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
 
     private fun readHost(host: String): List<ShellyChannel> {
         val di = info[host] ?: detect(host)
-        // A Shelly 2.5 in roller (shutter) mode has no switchable relays; shutters are not supported yet
-        if (di.roller) throw Exception("Rollermodus wird nicht unterstützt")
         val out = ArrayList<ShellyChannel>()
         if (di.gen >= 2) {
             val st = get(host, "/rpc/Shelly.GetStatus")
@@ -171,6 +193,17 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
             }
         } else {
             val st = get(host, "/status")
+            val rollers = st.optJSONArray("rollers")
+            if (di.roller && rollers != null) {
+                for (i in 0 until rollers.length()) {
+                    val r = rollers.getJSONObject(i)
+                    val name = di.channelNames[i] ?: di.deviceName?.let { if (rollers.length() > 1) "$it ${i + 1}" else it } ?: "Shelly $host Rollladen ${i + 1}"
+                    out += ShellyChannel(host, i, name, false, r.optDouble("power", 0.0).takeIf { r.has("power") }, true, roller = true,
+                        rollerState = r.optString("state", "stop"), position = if (r.optBoolean("calibrating") || !r.has("current_pos")) null else r.optInt("current_pos"),
+                        lastDirection = r.optString("last_direction", "open"))
+                }
+                return out
+            }
             val relays = st.optJSONArray("relays")
             val meters = st.optJSONArray("meters")
             if (relays != null) for (i in 0 until relays.length()) {
