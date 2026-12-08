@@ -74,7 +74,7 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
 
     init { startPolling() }
 
-    private fun hosts() = prefs.shellyHosts.split(',', ';', ' ', '\n').map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    private fun hosts() = prefs.shellyHosts.split(',', ';', ' ', '\n').map { it.trim().removePrefix("http://").removePrefix("https://").trimEnd('/') }.filter { it.isNotEmpty() }.distinct()
 
     private fun isConfigured() = prefs.shellyEnabled && hosts().isNotEmpty()
 
@@ -151,13 +151,19 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
         val req = Request.Builder().url("http://$host$path").build()
         http.newCall(req).execute().use { resp ->
             if (resp.code == 401) throw Exception("Passwort falsch oder fehlt")
-            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code}")
+            if (!resp.isSuccessful) throw Exception("HTTP ${resp.code} bei $path")
             return JSONObject(resp.body?.string() ?: "{}")
         }
     }
 
     private fun detect(host: String): DeviceInfo {
-        val gen = get(host, "/shelly").optInt("gen", 1)
+        // /shelly answers on all generations; if it is missing (old firmware, 404), fall back to probing the Gen2+ RPC endpoint
+        val gen = try {
+            get(host, "/shelly").optInt("gen", 1)
+        } catch (e: Exception) {
+            if (e.message?.startsWith("HTTP 404") != true) throw e
+            if (runCatching { get(host, "/rpc/Shelly.GetDeviceInfo") }.isSuccess) 2 else 1
+        }
         val di = if (gen >= 2) {
             val cfg = get(host, "/rpc/Shelly.GetConfig")
             val names = HashMap<Int, String>()
