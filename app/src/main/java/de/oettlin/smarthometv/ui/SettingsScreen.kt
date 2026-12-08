@@ -85,6 +85,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     var merossPw by remember { mutableStateOf("") }
     var merossMfa by remember { mutableStateOf("") }
     var merossRegion by remember { mutableStateOf("eu") }
+    val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
     var roboCode by remember { mutableStateOf("") }
@@ -155,6 +156,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 PageRow("Shelly", if (modules.shelly) (if (shelly.channels.isNotEmpty()) "${shelly.channels.size} Schalter" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("shelly"))) { lastPage = "shelly"; page = "shelly" }
                 PageRow("Meross", if (modules.meross) (if (meross.channels.isNotEmpty()) "${meross.channels.size} Steckdosen" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("meross"))) { lastPage = "meross"; page = "meross" }
                 Header("Cloud")
+                PageRow("Sonoff AirGuard", if (modules.sonoff) (if (sonoff.devices.isNotEmpty()) "${sonoff.devices.size} Geräte" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("sonoff"))) { lastPage = "sonoff"; page = "sonoff" }
                 PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("hc"))) { lastPage = "hc"; page = "hc" }
                 PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("tibber"))) { lastPage = "tibber"; page = "tibber" }
                 PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("anker"))) { lastPage = "anker"; page = "anker" }
@@ -315,6 +317,21 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 InfoRow("Status", if (meross.channels.isNotEmpty()) "Verbunden · ${meross.channels.size} Steckdosen" else meross.error ?: "Nicht verbunden")
                 Note(meross.error?.takeIf { meross.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
                 Note("Die Steckdosen werden lokal im Heimnetz gesteuert. Nur einmal wird der Schlüssel aus dem Meross-Konto gebraucht; das Passwort wird nicht gespeichert, die Anmeldung wird danach beendet. IP-Adressen im Router fest vergeben. Namen aus der Meross-App gibt es lokal nicht, die Kacheln heißen nach Modell und Adresse.")
+            }
+            }
+
+            if (page == "sonoff") {
+            ToggleRow("Sonoff AirGuard nutzen", modules.sonoff) { prefs.sonoffEnabled = it; app.applyModules() }
+            if (modules.sonoff) {
+                EditRow("E-Mail (eWeLink-App)", prefs.sonoffEmail) { prefs.sonoffEmail = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("Passwort", prefs.sonoffPassword, secret = true) { prefs.sonoffPassword = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("Ländervorwahl (z. B. +49)", prefs.sonoffCountryCode) { prefs.sonoffCountryCode = it; app.sonoff.applyEnabled() }
+                EditRow("AppID (eWeLink-Entwickler)", prefs.sonoffAppId) { prefs.sonoffAppId = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("AppSecret", prefs.sonoffAppSecret, secret = true) { prefs.sonoffAppSecret = it; app.sonoff.applyEnabled(); app.applyModules() }
+                InfoRow("Status", if (sonoff.devices.isNotEmpty()) "Verbunden · ${sonoff.devices.size} Geräte" else sonoff.error ?: "Noch keine Daten")
+                Note("Liest den AirGuard über die eWeLink-Cloud (Abfrage alle 2 Minuten). Dafür unter dev.ewelink.cc kostenlos ein Entwicklerkonto anlegen, eine App erstellen und AppID und AppSecret hier eintragen. Der AirGuard hat keinen lokalen eWeLink-Modus. Experimentell: die Feldnamen der Messwerte sind nicht dokumentiert.")
+                Note(sonoff.rawKeys.ifBlank { null }?.let { "Felder: $it" })
+                Note(sonoff.error?.takeIf { sonoff.devices.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
             }
             }
 
@@ -658,7 +675,7 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
 }
 
 private fun pageTitle(page: String) = when (page) {
-    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }

@@ -109,6 +109,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val robo by app.roborock.state.collectAsStateWithLifecycle()
     val shelly by app.shelly.state.collectAsStateWithLifecycle()
     val meross by app.meross.state.collectAsStateWithLifecycle()
+    val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
@@ -126,7 +127,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             .fillMaxSize()
             .background(BS.BackgroundBrush),
     ) {
-        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, roomTick)
+        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, sonoff.devices.size, roomTick)
         // Erst zeigen, wenn alle eingeschalteten Dienste ihre ersten Daten haben (höchstens 4 s): sonst ordnet sich die Seite beim Öffnen mehrfach neu
         var timeUp by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { delay(4_000); timeUp = true }
@@ -139,7 +140,9 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.homee || !homee.configured || homee.nodes.isNotEmpty() || homee.error != null) &&
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null) &&
             (!modules.shelly || !shelly.configured || shelly.channels.isNotEmpty() || shelly.error != null) &&
-            (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null))
+            (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null) &&
+
+            (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null))
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
@@ -183,7 +186,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                     val refs = byRoom.getValue(room)
                     key(room) {
                         Section(room, arranging, grabbed == room, onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
-                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, firstTile, onOpenSettings) { detail = it } }
+                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, firstTile, onOpenSettings) { detail = it } }
                         }
                     }
                 }
@@ -395,7 +398,7 @@ private fun RowScope.DeviceTiles(
     hue: de.oettlin.smarthometv.hue.HueState, tibber: de.oettlin.smarthometv.tibber.TibberState,
     anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
     robo: de.oettlin.smarthometv.roborock.RoborockState, shelly: de.oettlin.smarthometv.shelly.ShellyState,
-    meross: de.oettlin.smarthometv.meross.MerossState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
+    meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
     open: (Detail) -> Unit,
 ) {
     val kind = d.key.substringBefore(':'); val id = d.key.substringAfter(':')
@@ -420,6 +423,7 @@ private fun RowScope.DeviceTiles(
         "roborock" -> robo.devices.firstOrNull { it.duid == id }?.let { r -> RoborockTile(r) { open(Detail.Robo(r.duid)) } }
         "shelly" -> shelly.channels.firstOrNull { it.key == id }?.let { c -> ShellyTile(app, c) }
         "meross" -> meross.channels.firstOrNull { it.key == id }?.let { c -> MerossTile(app, c) }
+        "sonoff" -> sonoff.devices.firstOrNull { it.id == id }?.let { a -> AirGuardTile(a) }
         "tibber" -> TibberTiles(tibber, { open(Detail.Tibber) }, onOpenSettings)
         "anker" -> AnkerTiles(anker, { open(Detail.Anker) }, onOpenSettings)
     }

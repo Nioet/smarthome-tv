@@ -8,6 +8,7 @@ import de.oettlin.smarthometv.homee.HomeeController
 import de.oettlin.smarthometv.roborock.RoborockController
 import de.oettlin.smarthometv.shelly.ShellyController
 import de.oettlin.smarthometv.meross.MerossController
+import de.oettlin.smarthometv.sonoff.SonoffController
 import de.oettlin.smarthometv.update.Updater
 import de.oettlin.smarthometv.hue.HueController
 import de.oettlin.smarthometv.midea.ComfeeController
@@ -50,6 +51,8 @@ class App : Application() {
         private set
     lateinit var meross: MerossController
         private set
+    lateinit var sonoff: SonoffController
+        private set
     /** Zählt hoch, wenn der Nutzer ein Gerät einem anderen Raum zuordnet (Startseite neu aufbauen). */
     val roomChanges = MutableStateFlow(0)
     /** Kacheln pro Reihe (für die Startseite beobachtbar). */
@@ -61,14 +64,14 @@ class App : Application() {
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
                        val tibber: Boolean = false, val anker: Boolean = false,
                        val homee: Boolean = false, val roborock: Boolean = false, val shelly: Boolean = false,
-                       val meross: Boolean = false) {
-        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross
+                       val meross: Boolean = false, val sonoff: Boolean = false) {
+        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff
     }
     lateinit var modules: MutableStateFlow<Modules>
         private set
 
     private fun readModules() = Modules(prefs.comfeeEnabled, prefs.hueEnabled, prefs.hcEnabled, prefs.homekitEnabled,
-        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled)
+        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled)
 
     /** Nach dem Ein- oder Ausschalten einer Funktion alles neu ausrichten. */
     fun applyModules() {
@@ -82,6 +85,7 @@ class App : Application() {
         roborock.applyEnabled()
         shelly.applyEnabled()
         meross.applyEnabled()
+        sonoff.applyEnabled()
         BridgeService.restart(this)
     }
 
@@ -100,6 +104,7 @@ class App : Application() {
         roborock = RoborockController(prefs, scope)
         shelly = ShellyController(prefs, scope)
         meross = MerossController(prefs, scope)
+        sonoff = SonoffController(prefs, scope)
         // Kaffeevollautomat gefunden oder gewechselt: HomeKit-Brücke mit dem richtigen Namen neu aufbauen
         homeConnect.onApplianceChanged = {
             val name = homeConnect.state.value.appliance?.name

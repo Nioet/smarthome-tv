@@ -15,6 +15,7 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **homee** | lokal über den homee-Würfel | Schalter, Dimmer, Thermostate, Rollos, Sensoren – *neu, zum Testen* |
 | **Shelly** (Unterputz-Schalter) | lokal im WLAN, ohne Cloud (Gen2+ und Gen1) | Schalter an/aus pro Kanal, aktuelle Leistung, Namen aus der Shelly-App – *neu, zum Testen* |
 | **Meross** (Steckdosen) | lokal im WLAN; Schlüssel einmalig aus dem Meross-Konto | Steckdose an/aus pro Anschluss, aktuelle Leistung bei Modellen mit Messung (z. B. MSS310) – *neu, zum Testen* |
+| **Sonoff AirGuard** (Luftqualität) | Cloud (eWeLink, eigene Entwickler-App) | CO₂ bzw. PM2,5, Temperatur, Luftfeuchte als Kachel – *experimentell, zum Testen* |
 | **Roborock** | Cloud (inoffiziell, Anmeldung per E-Mail-Code) | Saugroboter: Zustand und Akku (alle 20 min); Steuern folgt – *neu, zum Testen* |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
@@ -99,6 +100,11 @@ Die App erkennt Gen2+ (Plus, Pro, Gen3) und Gen1 selbst. Ein Shelly 2.5 im Rolle
 Einstellungen → Meross: einschalten, die IP-Adressen der Steckdosen eintragen (mit Komma getrennt, im Router fest vergeben). Die Geräte reden lokal nur mit einem Konto-Schlüssel, den es nur bei Meross gibt:
 E-Mail, Passwort und Region eingeben und „Schlüssel aus Meross-Konto holen“. Die App meldet sich einmal an, speichert nur den Schlüssel (nicht das Passwort) und meldet sich wieder ab. Danach läuft alles lokal ohne Cloud.
 Jeder Anschluss wird eine Kachel (OK schaltet, bei Messmodellen steht die Leistung dabei). Namen aus der Meross-App liegen nur in der Cloud; die Kacheln heißen nach Modell und Adresse.
+
+### Sonoff AirGuard (Luftqualität)
+Der AirGuard (SAWF-07P mit PM2,5/PM10, SAWF-08P mit CO₂) spricht Matter über WLAN und hat keinen lokalen eWeLink-Modus; die App liest ihn deshalb über die eWeLink-Cloud (alle 2 Minuten).
+Einstellungen → Sonoff AirGuard: E-Mail und Passwort der eWeLink-App, Ländervorwahl sowie AppID und AppSecret einer eigenen App von [dev.ewelink.cc](https://dev.ewelink.cc) (kostenlos) eintragen.
+Jeder AirGuard wird eine Kachel mit Messwerten; bei CO₂ über 1000 ppm oder PM2,5 über 25 µg/m³ wird sie als Warnung markiert. Die Feldnamen der Cloud sind nicht dokumentiert: Zeigen sich keine Werte, die Zeile „Felder“ in den Einstellungen abfotografieren.
 
 ### Apple Home
 „Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.
