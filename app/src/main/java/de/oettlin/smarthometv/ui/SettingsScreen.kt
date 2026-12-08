@@ -124,7 +124,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val pageFocus = remember { FocusRequester() }
     LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) first.requestFocus() else pageFocus.requestFocus() } }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
+    Box(Modifier.fillMaxSize().background(BS.BackgroundBrush)) {
         Column(
             Modifier
                 .fillMaxSize()

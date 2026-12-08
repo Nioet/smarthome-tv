@@ -20,6 +20,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -51,6 +53,14 @@ val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 34
 object BS {
     val Background = Color(0xFF0A0B0E)
     val BackgroundTop = Color(0xFF1B2130)
+    /** Farbverlauf aus dem Logo: Orange unten links, Pink in der Mitte, Lila oben rechts. */
+    val BackgroundBrush = Brush.linearGradient(
+        0f to Color(0xFFF0452A),
+        0.5f to Color(0xFFCB4F8C),
+        1f to Color(0xFF9D2BF0),
+        start = Offset(0f, Float.POSITIVE_INFINITY),
+        end = Offset(Float.POSITIVE_INFINITY, 0f),
+    )
     val Panel = Color(0xEB22242A)          // Best Seat PANEL
     val TileOff = Color(0x963C3E46)        // Best Seat ROW
     val TileOffFocused = Color(0xD25A5D66)
