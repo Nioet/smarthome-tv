@@ -3,11 +3,18 @@ package de.oettlin.smarthometv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.composed
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -152,9 +159,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
-            // FlowRow ordnet verschobene Räume nicht neu an: bei neuer Reihenfolge neu aufbauen (der aufgenommene Raum holt sich den Fokus zurück)
-            key(roomOrder) {
-            FlowRow(
+            RoomFlow(
                 Modifier.onPreviewKeyEvent { e ->
                     if (!arranging && e.type == KeyEventType.KeyDown && (e.key == Key.DirectionUp || e.key == Key.DirectionLeft)) {
                         val dir = if (e.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Left
@@ -162,7 +167,6 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                         true
                     } else false
                 },
-                horizontalArrangement = Arrangement.spacedBy(ROOM_GAP), verticalArrangement = Arrangement.spacedBy(ROOM_GAP),
             ) {
                 if (modules.hue && !hue.configured) {
                     Section("Licht") {
@@ -189,12 +193,11 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 rooms.forEach { room ->
                     val refs = byRoom.getValue(room)
                     key(room) {
-                        Section(room, arranging, grabbed == room, onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
+                        Section(room, arranging, grabbed == room, Modifier.animatePlacement(arranging), onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
                             refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, firstTile, onOpenSettings) { detail = it } }
                         }
                     }
                 }
-            }
             }
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
@@ -274,6 +277,7 @@ private fun Section(
     title: String,
     arranging: Boolean = false,
     grabbed: Boolean = false,
+    modifier: Modifier = Modifier,
     onGrab: () -> Unit = {},
     onMove: (Int) -> Unit = {},
     tiles: @Composable RowScope.() -> Unit,
@@ -282,7 +286,7 @@ private fun Section(
     var hasFocus by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (hasFocus) 1.04f else 1f, label = "room")
     Column(
-        Modifier
+        modifier
             .onFocusChanged { hasFocus = it.hasFocus }
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(ROOM_BG, RoundedCornerShape(PANEL_RADIUS))
@@ -297,11 +301,9 @@ private fun Section(
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED))
         } else {
             // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
-            val gripFocus = remember { FocusRequester() }
-            LaunchedEffect(Unit) { if (grabbed) { delay(50); runCatching { gripFocus.requestFocus() } } }
             Surface(
                 onClick = onGrab,
-                modifier = Modifier.wrapContentHeight(unbounded = true).padding(start = TILE_BLEED).focusRequester(gripFocus).onPreviewKeyEvent { e ->
+                modifier = Modifier.wrapContentHeight(unbounded = true).padding(start = TILE_BLEED).onPreviewKeyEvent { e ->
                     if (!grabbed) return@onPreviewKeyEvent false
                     val delta = when (e.key) {
                         Key.DirectionLeft, Key.DirectionUp -> -1
@@ -339,6 +341,54 @@ private fun Section(
 /** Abstand zwischen den Räumen; groß genug, dass ein vergrößerter Raum nicht an den Nachbarn stößt. */
 private val TILE_BLEED = 10.dp   // Platz für die Fokus-Vergrößerung (1,08×) der Kacheln
 private val ROOM_GAP = 24.dp
+
+/**
+ * Räume nebeneinander, bei Bedarf umbrechend (wie FlowRow). Eigenes Layout, weil FlowRow verschobene Räume nicht neu
+ * anordnete: so bleiben die Räume beim Umsortieren bestehen (Fokus, Vergrößerung) und werden nur neu platziert.
+ */
+@Composable
+private fun RoomFlow(modifier: Modifier, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { measurables, constraints ->
+        val gap = ROOM_GAP.roundToPx()
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val placeables = measurables.map { it.measure(loose) }
+        val positions = ArrayList<androidx.compose.ui.unit.IntOffset>(placeables.size)
+        var x = 0; var y = 0; var lineH = 0; var width = 0
+        placeables.forEach { p ->
+            if (x > 0 && x + p.width > constraints.maxWidth) { x = 0; y += lineH + gap; lineH = 0 }
+            positions += androidx.compose.ui.unit.IntOffset(x, y)
+            width = maxOf(width, x + p.width)
+            x += p.width + gap; lineH = maxOf(lineH, p.height)
+        }
+        val height = if (placeables.isEmpty()) 0 else y + lineH
+        layout(width.coerceIn(constraints.minWidth, constraints.maxWidth), height.coerceIn(constraints.minHeight, constraints.maxHeight)) {
+            placeables.forEachIndexed { i, p -> p.place(positions[i]) }
+        }
+    }
+}
+
+/** Beim Anordnen gleitet ein Raum an seinen neuen Platz, statt zu springen; sonst steht er sofort richtig. */
+private fun Modifier.animatePlacement(enabled: Boolean): Modifier = composed {
+    val scope = rememberCoroutineScope()
+    var target by remember { mutableStateOf<androidx.compose.ui.unit.IntOffset?>(null) }
+    val anim = remember { androidx.compose.animation.core.Animatable(androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.ui.unit.IntOffset.VectorConverter) }
+    this
+        .onPlaced { c ->
+            val p = c.positionInParent().let { androidx.compose.ui.unit.IntOffset(it.x.roundToInt(), it.y.roundToInt()) }
+            val old = target
+            target = p
+            if (old != null && old != p) {
+                // Bisherige Verschiebung beibehalten, damit der Raum optisch am alten Platz startet
+                val start = anim.value + (old - p)
+                scope.launch {
+                    anim.snapTo(start)
+                    if (enabled) anim.animateTo(androidx.compose.ui.unit.IntOffset.Zero, androidx.compose.animation.core.spring(dampingRatio = 0.9f, stiffness = 400f))
+                    else anim.snapTo(androidx.compose.ui.unit.IntOffset.Zero)
+                }
+            }
+        }
+        .offset { anim.value }
+}
 
 /** Breite einer Raumfläche mit n Kacheln (Kachel 156, Abstand 10, Rand 2×14). */
 private fun rowWidthDp(n: Int) = n * 156 + (n - 1) * 10 + 28
