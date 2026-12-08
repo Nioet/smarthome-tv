@@ -347,9 +347,9 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
         val maxH = constraints.maxHeight
         val minScale = (maxW / rowWidthDp(7).dp.toPx()).coerceAtMost(1f) // auf 4K-TVs wären 7 Kacheln schon bei >1 voll: nie min > max
         val s = if (tilesPerRow > 0) (maxW / rowWidthDp(tilesPerRow).dp.toPx()).coerceIn(0.4f, 1.4f) else scale
-        // Höhe nur im Scroll-Modus begrenzen; die Modifier-Kette bleibt in beiden Modi gleich (siehe unten).
-        val inner = if (scroll) androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = (maxH / s).toInt())
-                    else androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt())
+        // Im Scroll-Modus auf Bildschirmhöhe begrenzen. Sonst sehr hoch, aber endlich: verticalScroll (immer in der Kette, siehe unten)
+        // wirft bei unendlicher Höhe; so misst es den ganzen Inhalt und FitToScreen sieht die echte Höhe.
+        val inner = androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = if (scroll) (maxH / s).toInt() else (maxH / s).toInt() * 20)
         val p = measurable.measure(inner)
         val needed = p.height * s
         if (tilesPerRow > 0) {
