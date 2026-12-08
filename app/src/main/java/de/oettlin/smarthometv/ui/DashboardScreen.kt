@@ -284,18 +284,19 @@ private fun Section(
             .onFocusChanged { hasFocus = it.hasFocus }
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(ROOM_BG, RoundedCornerShape(PANEL_RADIUS))
-            .padding(PANEL_PADDING),
+            // waagerecht weniger Innenabstand, dafür Luft in der scrollenden Reihe: sonst schneidet sie vergrößerte Kacheln ab
+            .padding(horizontal = PANEL_PADDING - TILE_BLEED, vertical = PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         if (!arranging) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED, top = 4.dp))
         } else {
             // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
             val gripFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (grabbed) { delay(50); runCatching { gripFocus.requestFocus() } } }
             Surface(
                 onClick = onGrab,
-                modifier = Modifier.focusRequester(gripFocus).onPreviewKeyEvent { e ->
+                modifier = Modifier.padding(start = TILE_BLEED).focusRequester(gripFocus).onPreviewKeyEvent { e ->
                     if (!grabbed) return@onPreviewKeyEvent false
                     val delta = when (e.key) {
                         Key.DirectionLeft, Key.DirectionUp -> -1
@@ -321,7 +322,7 @@ private fun Section(
             }
         }
         // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = TILE_BLEED, vertical = TILE_BLEED), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
 }
 
@@ -330,6 +331,7 @@ private fun Section(
  * entsprechend breiter umbrochen (mehr Räume nebeneinander). Kein Scrollen auf der Startseite.
  */
 /** Abstand zwischen den Räumen; groß genug, dass ein vergrößerter Raum nicht an den Nachbarn stößt. */
+private val TILE_BLEED = 10.dp   // Platz für die Fokus-Vergrößerung (1,08×) der Kacheln
 private val ROOM_GAP = 24.dp
 
 /** Breite einer Raumfläche mit n Kacheln (Kachel 156, Abstand 10, Rand 2×14). */
