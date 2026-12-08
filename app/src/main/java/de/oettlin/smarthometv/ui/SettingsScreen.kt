@@ -310,8 +310,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 ToggleRow("Region: Asien/Pazifik", merossRegion == "ap") { merossRegion = "ap" }
                 if (meross.mfaNeeded) EditRow("Zwei-Faktor-Code", merossMfa) { merossMfa = it }
                 ActionRow(if (meross.keyBusy) "Einen Moment …" else "Schlüssel aus Meross-Konto holen", enabled = !meross.keyBusy && merossMail.isNotBlank() && merossPw.isNotBlank()) {
+                    // Keep the password until the key arrived: the second try (with the two-factor code) needs it again
                     app.meross.fetchKey(merossMail, merossPw, merossRegion, merossMfa)
-                    merossPw = ""
                 }
                 Note(meross.keyMessage)
                 InfoRow("Status", if (meross.channels.isNotEmpty()) "Verbunden · ${meross.channels.size} Steckdosen" else meross.error ?: "Nicht verbunden")
