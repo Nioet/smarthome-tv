@@ -26,16 +26,21 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      # Ohne Secrets (noch nicht eingerichtet) wird übersprungen statt fehlzuschlagen; das Release kommt dann lokal.
       - name: Keystore aus Secret anlegen
+        id: ks
         env:
           KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "::error::Secret SIGNING_KEYSTORE_BASE64 fehlt (siehe docs/SIGNIEREN.md)"; exit 1
+            echo "::warning::Secret SIGNING_KEYSTORE_BASE64 fehlt – übersprungen (siehe docs/SIGNIEREN.md)"
+            echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "ok=true" >> "$GITHUB_OUTPUT"
 
       - name: Bauen und signieren
+        if: steps.ks.outputs.ok == 'true'
         env:
           SIGNING_KEYSTORE_FILE: ${{ runner.temp }}/release.keystore
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
@@ -44,6 +49,7 @@ jobs:
         run: gradle --no-daemon assembleRelease
 
       - name: Signatur prüfen und APK benennen
+        if: steps.ks.outputs.ok == 'true'
         run: |
           VERSION=$(grep -oP 'versionName = "\K[^"]+' app/build.gradle.kts)
           if [ "${GITHUB_REF_TYPE}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "v${VERSION}" ]; then
@@ -58,12 +64,13 @@ jobs:
           grep 'SHA-256' "$RUNNER_TEMP/certs.txt" >> "$GITHUB_STEP_SUMMARY" || true
 
       - uses: actions/upload-artifact@v4
+        if: steps.ks.outputs.ok == 'true'
         with:
           name: smarthome-tv-apk
           path: dist/*.apk
 
       - name: GitHub-Release anlegen
-        if: github.ref_type == 'tag'
+        if: steps.ks.outputs.ok == 'true' && github.ref_type == 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "$GITHUB_REF_NAME" dist/*.apk --title "Smarthome TV ${GITHUB_REF_NAME#v}" --generate-notes
