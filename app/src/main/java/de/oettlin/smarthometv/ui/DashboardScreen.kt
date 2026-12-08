@@ -3,6 +3,8 @@ package de.oettlin.smarthometv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -289,15 +291,17 @@ private fun Section(
         // sichtbar: rundum 14 dp bis zur Kachel, Titel→Kachel 14 dp
         verticalArrangement = Arrangement.spacedBy(14.dp - TILE_BLEED),
     ) {
+        // Titelzeile mit fester Höhe: der größere Griff im Anordnen-Modus ragt nur darüber hinaus, der Raum wird nicht höher
+        Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
         if (!arranging) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED, top = 4.dp))
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED))
         } else {
             // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
             val gripFocus = remember { FocusRequester() }
             LaunchedEffect(Unit) { if (grabbed) { delay(50); runCatching { gripFocus.requestFocus() } } }
             Surface(
                 onClick = onGrab,
-                modifier = Modifier.padding(start = TILE_BLEED).focusRequester(gripFocus).onPreviewKeyEvent { e ->
+                modifier = Modifier.wrapContentHeight(unbounded = true).padding(start = TILE_BLEED).focusRequester(gripFocus).onPreviewKeyEvent { e ->
                     if (!grabbed) return@onPreviewKeyEvent false
                     val delta = when (e.key) {
                         Key.DirectionLeft, Key.DirectionUp -> -1
@@ -321,6 +325,7 @@ private fun Section(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
                 )
             }
+        }
         }
         // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = TILE_BLEED, vertical = TILE_BLEED), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
