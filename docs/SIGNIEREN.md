@@ -9,9 +9,13 @@ verschieden). Ab jetzt signiert der Workflow `.github/workflows/release.yml` bei
 **Empfohlen: den bisherigen Schlüssel weiterverwenden**, dann bleiben alle bereits mit deinem Rechner installierten
 Versionen updatefähig (Standard-Debug-Keystore: Alias `androiddebugkey`, Passwörter `android`):
 
+Am einfachsten mit dem Skript (braucht `gh`, angemeldet als Repo-Eigentümer), es legt alle vier Secrets an:
+
 ```bash
-base64 -i ~/.android/debug.keystore | pbcopy        # macOS; Linux: base64 -w0 ... 
+tools/signatur-secrets-setzen.sh
 ```
+
+Oder von Hand: `base64 -i ~/.android/debug.keystore | pbcopy` (macOS; Linux: `base64 -w0 ...`) und die Secrets unten anlegen.
 
 Alternativ neuen Schlüssel erzeugen (dann müssen alle Geräte einmal neu installiert werden):
 
