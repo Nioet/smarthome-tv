@@ -43,7 +43,7 @@ object BackgroundAccess {
             try {
                 task.get(AUTH_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
             } catch (e: java.util.concurrent.TimeoutException) {
-                return@withContext "Keine Freigabe erhalten. Der TV zeigt \"Debugging erlauben?\" nicht an."
+                return@withContext "Keine Freigabe erhalten. Der TV zeigt \"Debugging erlauben?\" nicht an. Bitte den TV neu starten."
             }
             if (isAllowed(context)) null else "Der TV hat die Ausnahme nicht übernommen."
         } catch (e: Exception) {
@@ -65,7 +65,7 @@ object BackgroundAccess {
         try {
             task.get(AUTH_TIMEOUT_S, java.util.concurrent.TimeUnit.SECONDS)
         } catch (e: java.util.concurrent.TimeoutException) {
-            throw java.io.IOException("Keine Freigabe erhalten. Der TV zeigt \"Debugging erlauben?\" nicht an.")
+            throw java.io.IOException("Keine Freigabe erhalten. Der TV zeigt \"Debugging erlauben?\" nicht an. Bitte den TV neu starten.")
         } catch (e: java.util.concurrent.ExecutionException) {
             throw java.io.IOException("Keine Verbindung zum Debugging des TVs. (${e.cause?.javaClass?.simpleName})")
         }

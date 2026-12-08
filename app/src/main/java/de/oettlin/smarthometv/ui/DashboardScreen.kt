@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Hvac
 import androidx.compose.material.icons.rounded.LocalDrink
@@ -43,10 +45,18 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.focus.FocusDirection
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -97,10 +107,20 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val anker by app.anker.state.collectAsStateWithLifecycle()
     val homee by app.homee.state.collectAsStateWithLifecycle()
     val robo by app.roborock.state.collectAsStateWithLifecycle()
+    val shelly by app.shelly.state.collectAsStateWithLifecycle()
+    val meross by app.meross.state.collectAsStateWithLifecycle()
+    val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
+    // Räume anordnen: "arranging" zeigt die Raumnamen als Griffe, "grabbed" ist der gerade aufgenommene Raum
+    var arranging by remember { mutableStateOf(false) }
+    var grabbed by remember { mutableStateOf<String?>(null) }
+    var roomOrder by remember { mutableStateOf(app.prefs.roomOrder) }
+    androidx.activity.compose.BackHandler(enabled = arranging) { if (grabbed != null) grabbed = null else arranging = false }
     val firstTile = remember { FocusRequester() }
+    val gear = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
     LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
 
     Box(
@@ -108,7 +128,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             .fillMaxSize()
             .background(BS.BackgroundBrush),
     ) {
-        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, roomTick)
+        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, sonoff.devices.size, roomTick)
         // Erst zeigen, wenn alle eingeschalteten Dienste ihre ersten Daten haben (höchstens 4 s): sonst ordnet sich die Seite beim Öffnen mehrfach neu
         var timeUp by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { delay(4_000); timeUp = true }
@@ -119,13 +139,29 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.tibber || !tibber.configured || tibber.prices.isNotEmpty() || tibber.error != null) &&
             (!modules.anker || !anker.configured || anker.updated > 0 || anker.error != null) &&
             (!modules.homee || !homee.configured || homee.nodes.isNotEmpty() || homee.error != null) &&
-            (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null))
+            (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null) &&
+            (!modules.shelly || !shelly.configured || shelly.channels.isNotEmpty() || shelly.error != null) &&
+            (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null) &&
+            (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null))
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
-        Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, onOpenSettings)
+        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
+                arranging) { arranging = !arranging; grabbed = null }
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(ROOM_GAP), verticalArrangement = Arrangement.spacedBy(ROOM_GAP)) {
+            // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
+            // FlowRow ordnet verschobene Räume nicht neu an: bei neuer Reihenfolge neu aufbauen (der aufgenommene Raum holt sich den Fokus zurück)
+            key(roomOrder) {
+            FlowRow(
+                Modifier.onPreviewKeyEvent { e ->
+                    if (!arranging && e.type == KeyEventType.KeyDown && (e.key == Key.DirectionUp || e.key == Key.DirectionLeft)) {
+                        val dir = if (e.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Left
+                        if (!focusManager.moveFocus(dir)) runCatching { gear.requestFocus() }
+                        true
+                    } else false
+                },
+                horizontalArrangement = Arrangement.spacedBy(ROOM_GAP), verticalArrangement = Arrangement.spacedBy(ROOM_GAP),
+            ) {
                 if (modules.hue && !hue.configured) {
                     Section("Licht") {
                         AccessoryTile(Icons.Rounded.Lightbulb, BS.Lamp, "Hue", "Einrichten", on = false, onClick = onOpenSettings)
@@ -136,11 +172,27 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 val catalog = deviceCatalog(app)
                 val byRoom = LinkedHashMap<String, MutableList<DeviceRef>>()
                 catalog.forEach { d -> byRoom.getOrPut(roomFor(app, d)) { mutableListOf() } += d }
-                byRoom.forEach { (room, refs) ->
-                    Section(room) {
-                        refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, firstTile, onOpenSettings) { detail = it } }
+                // Gespeicherte Reihenfolge zuerst; unbekannte (neue) Räume folgen in der Standardreihenfolge (sortedBy ist stabil)
+                val order = roomOrder
+                val rooms = byRoom.keys.sortedBy { r -> order.indexOf(r).let { if (it < 0) Int.MAX_VALUE else it } }
+                fun moveRoom(room: String, delta: Int) {
+                    val i = rooms.indexOf(room)
+                    val j = i + delta
+                    if (i < 0 || j !in rooms.indices) return
+                    val next = rooms.toMutableList()
+                    next[i] = rooms[j]; next[j] = rooms[i]
+                    app.prefs.roomOrder = next
+                    roomOrder = next // Compose-State: die Startseite ordnet sofort neu
+                }
+                rooms.forEach { room ->
+                    val refs = byRoom.getValue(room)
+                    key(room) {
+                        Section(room, arranging, grabbed == room, onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
+                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, firstTile, onOpenSettings) { detail = it } }
+                        }
                     }
                 }
+            }
             }
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
@@ -165,13 +217,17 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 // ---------------------------------------------------------------- Kopfzeile
 
 @Composable
-private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, onOpenSettings: () -> Unit) {
+private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, gear: FocusRequester, onOpenSettings: () -> Unit,
+    arranging: Boolean, onToggleArrange: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Spacer(Modifier.weight(1f))
+            if (arranging) Text("Räume anordnen – Zurück zum Beenden", fontSize = 15.sp, color = BS.TextDim)
             Spacer(Modifier.width(16.dp))
-            RoundIconButton(Icons.Rounded.Settings, onOpenSettings)
+            RoundIconButton(Icons.Rounded.Edit, Modifier, "Räume anordnen", onToggleArrange)
+            Spacer(Modifier.width(12.dp))
+            RoundIconButton(Icons.Rounded.Settings, Modifier.focusRequester(gear), "Einstellungen", onOpenSettings)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             comfee.status?.let { s ->
@@ -191,10 +247,10 @@ private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettl
 }
 
 @Composable
-private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
+private fun RoundIconButton(icon: ImageVector, modifier: Modifier, description: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
-        modifier = Modifier.size(42.dp),
+        modifier = modifier.size(42.dp),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = Color.White.copy(alpha = 0.10f),
@@ -205,14 +261,21 @@ private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = "Einstellungen", modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
         }
     }
 }
 
 /** Raum als eigene, leicht abgehobene Fläche (wie in Apple Home): Überschrift und eine Reihe Kacheln. */
 @Composable
-private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
+private fun Section(
+    title: String,
+    arranging: Boolean = false,
+    grabbed: Boolean = false,
+    onGrab: () -> Unit = {},
+    onMove: (Int) -> Unit = {},
+    tiles: @Composable RowScope.() -> Unit,
+) {
     // Raum mit der ausgewählten Kachel wird etwas größer, damit um die Kachel mehr Luft ist.
     var hasFocus by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (hasFocus) 1.04f else 1f, label = "room")
@@ -224,8 +287,41 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
             .padding(PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+        if (!arranging) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+        } else {
+            // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
+            val gripFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (grabbed) { delay(50); runCatching { gripFocus.requestFocus() } } }
+            Surface(
+                onClick = onGrab,
+                modifier = Modifier.focusRequester(gripFocus).onPreviewKeyEvent { e ->
+                    if (!grabbed) return@onPreviewKeyEvent false
+                    val delta = when (e.key) {
+                        Key.DirectionLeft, Key.DirectionUp -> -1
+                        Key.DirectionRight, Key.DirectionDown -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (e.type == KeyEventType.KeyDown) onMove(delta)
+                    true
+                },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = if (grabbed) Tone.LIGHT.color.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.08f),
+                    focusedContainerColor = if (grabbed) Tone.LIGHT.color else BS.TextOnLight,
+                    contentColor = BS.TextOnLight,
+                    focusedContentColor = if (grabbed) BS.TextOnLight else Color.White,
+                ),
+            ) {
+                Text(
+                    if (grabbed) "◀  $title  ▶" else title,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
+        // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
 }
 
@@ -255,10 +351,11 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
     Box(modifier.layout { measurable, constraints ->
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
-        val minScale = maxW / rowWidthDp(7).dp.toPx()
+        val minScale = (maxW / rowWidthDp(7).dp.toPx()).coerceAtMost(1f) // auf 4K-TVs wären 7 Kacheln schon bei >1 voll: nie min > max
         val s = if (tilesPerRow > 0) (maxW / rowWidthDp(tilesPerRow).dp.toPx()).coerceIn(0.4f, 1.4f) else scale
-        val inner = if (scroll) androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = (maxH / s).toInt())
-                    else androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt())
+        // Im Scroll-Modus auf Bildschirmhöhe begrenzen. Sonst sehr hoch, aber endlich: verticalScroll (immer in der Kette, siehe unten)
+        // wirft bei unendlicher Höhe; so misst es den ganzen Inhalt und FitToScreen sieht die echte Höhe.
+        val inner = androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = if (scroll) (maxH / s).toInt() else (maxH / s).toInt() * 20)
         val p = measurable.measure(inner)
         val needed = p.height * s
         if (tilesPerRow > 0) {
@@ -278,7 +375,9 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
             }
         }
     }) {
-        Box(if (scroll) Modifier.verticalScroll(scrollState) else Modifier) { content() }
+        // Immer dieselbe Modifier-Kette: Wechselte sie mitten im Betrieb (Automatisch schaltet erst nach dem Messen aufs Scrollen),
+        // verlor Compose den Fokus-Zustand und die nächste Pfeiltaste warf "ActiveParent must have a focusedChild".
+        Box(Modifier.verticalScroll(scrollState, enabled = scroll)) { content() }
     }
 }
 
@@ -303,7 +402,8 @@ private fun RowScope.DeviceTiles(
     app: App, d: DeviceRef, coffee: de.oettlin.smarthometv.homeconnect.HcState, comfee: ComfeeState,
     hue: de.oettlin.smarthometv.hue.HueState, tibber: de.oettlin.smarthometv.tibber.TibberState,
     anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
-    robo: de.oettlin.smarthometv.roborock.RoborockState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
+    robo: de.oettlin.smarthometv.roborock.RoborockState, shelly: de.oettlin.smarthometv.shelly.ShellyState,
+    meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
     open: (Detail) -> Unit,
 ) {
     val kind = d.key.substringBefore(':'); val id = d.key.substringAfter(':')
@@ -326,6 +426,9 @@ private fun RowScope.DeviceTiles(
         } else coffee.devices[id]?.let { dev -> DeviceTile(dev) { open(Detail.Device(id)) } }
         "homee" -> homee.nodes[id.toIntOrNull()]?.let { n -> HomeeTile(app, n) { open(Detail.Homee(n.id)) } }
         "roborock" -> robo.devices.firstOrNull { it.duid == id }?.let { r -> RoborockTile(r) { open(Detail.Robo(r.duid)) } }
+        "shelly" -> shelly.channels.firstOrNull { it.key == id }?.let { c -> ShellyTile(app, c) }
+        "meross" -> meross.channels.firstOrNull { it.key == id }?.let { c -> MerossTile(app, c) }
+        "sonoff" -> sonoff.devices.firstOrNull { it.id == id }?.let { a -> AirGuardTile(a) }
         "tibber" -> TibberTiles(tibber, { open(Detail.Tibber) }, onOpenSettings)
         "anker" -> AnkerTiles(anker, { open(Detail.Anker) }, onOpenSettings)
     }

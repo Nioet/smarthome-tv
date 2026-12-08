@@ -79,6 +79,13 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val upd by app.updater.state.collectAsStateWithLifecycle()
     val homee by app.homee.state.collectAsStateWithLifecycle()
     val robo by app.roborock.state.collectAsStateWithLifecycle()
+    val shelly by app.shelly.state.collectAsStateWithLifecycle()
+    val meross by app.meross.state.collectAsStateWithLifecycle()
+    var merossMail by remember { mutableStateOf("") }
+    var merossPw by remember { mutableStateOf("") }
+    var merossMfa by remember { mutableStateOf("") }
+    var merossRegion by remember { mutableStateOf("eu") }
+    val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
     var roboCode by remember { mutableStateOf("") }
@@ -117,12 +124,15 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(obs) }
     }
 
-    val first = remember { FocusRequester() }
+    // Beim Zurück aus einer Unterseite landet der Fokus wieder auf deren Zeile in der Übersicht
+    val rowFocusers = remember { mutableMapOf<String, FocusRequester>() }
+    fun rowFocus(key: String) = rowFocusers.getOrPut(key) { FocusRequester() }
+    var lastPage by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var page by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     // Zurück: von der Unterseite zur Übersicht (auf der Übersicht greift das Zurück der Startseite)
     androidx.activity.compose.BackHandler(enabled = page.isNotEmpty()) { page = "" }
     val pageFocus = remember { FocusRequester() }
-    LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) first.requestFocus() else pageFocus.requestFocus() } }
+    LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) rowFocus(lastPage.ifEmpty { "hue" }).requestFocus() else pageFocus.requestFocus() } }
 
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
         Column(
@@ -140,23 +150,26 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
             if (page.isEmpty()) {
                 Header("Lokal im Heimnetz")
-                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(first)) { page = "hue" }
-                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus") { page = "comfee" }
-                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus") { page = "homee" }
+                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(rowFocus("hue"))) { lastPage = "hue"; page = "hue" }
+                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("comfee"))) { lastPage = "comfee"; page = "comfee" }
+                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("homee"))) { lastPage = "homee"; page = "homee" }
+                PageRow("Shelly", if (modules.shelly) (if (shelly.channels.isNotEmpty()) "${shelly.channels.size} Schalter" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("shelly"))) { lastPage = "shelly"; page = "shelly" }
+                PageRow("Meross", if (modules.meross) (if (meross.channels.isNotEmpty()) "${meross.channels.size} Steckdosen" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("meross"))) { lastPage = "meross"; page = "meross" }
                 Header("Cloud")
-                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "hc" }
-                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus") { page = "tibber" }
-                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus") { page = "anker" }
-                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus") { page = "roborock" }
+                PageRow("Sonoff AirGuard", if (modules.sonoff) (if (sonoff.devices.isNotEmpty()) "${sonoff.devices.size} Geräte" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("sonoff"))) { lastPage = "sonoff"; page = "sonoff" }
+                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("hc"))) { lastPage = "hc"; page = "hc" }
+                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("tibber"))) { lastPage = "tibber"; page = "tibber" }
+                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("anker"))) { lastPage = "anker"; page = "anker" }
+                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("roborock"))) { lastPage = "roborock"; page = "roborock" }
                 Header("Apple Home")
-                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus") { page = "homekit" }
+                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", Modifier.focusRequester(rowFocus("homekit"))) { lastPage = "homekit"; page = "homekit" }
                 Header("Allgemein")
-                PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe") { page = "display" }
-                PageRow("Räume", "") { page = "rooms" }
-                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus") { page = "pin" }
-                PageRow("Backup", "") { page = "backup" }
-                PageRow("Hintergrund", "") { page = "background" }
-                PageRow("Über Smarthome TV", app.updater.currentVersion) { page = "about" }
+                PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe", Modifier.focusRequester(rowFocus("display"))) { lastPage = "display"; page = "display" }
+                PageRow("Räume", "", Modifier.focusRequester(rowFocus("rooms"))) { lastPage = "rooms"; page = "rooms" }
+                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus", Modifier.focusRequester(rowFocus("pin"))) { lastPage = "pin"; page = "pin" }
+                PageRow("Backup", "", Modifier.focusRequester(rowFocus("backup"))) { lastPage = "backup"; page = "backup" }
+                PageRow("Hintergrund", "", Modifier.focusRequester(rowFocus("background"))) { lastPage = "background"; page = "background" }
+                PageRow("Über Smarthome TV", app.updater.currentVersion, Modifier.focusRequester(rowFocus("about"))) { lastPage = "about"; page = "about" }
             }
 
             if (page == "hue") {
@@ -271,6 +284,54 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 EditRow("Passwort", prefs.homeePassword, secret = true) { prefs.homeePassword = it; app.homee.applyEnabled() }
                 InfoRow("Status", if (homee.connected) "Verbunden · ${homee.nodes.size} Geräte" else homee.error ?: "Nicht verbunden")
                 Note("Lokal im Heimnetz (Port 7681). Das Passwort bleibt auf dem TV, damit sich die App nach einem Neustart des homee wieder anmelden kann.")
+            }
+            }
+
+            if (page == "shelly") {
+            ToggleRow("Shelly nutzen", modules.shelly) { prefs.shellyEnabled = it; app.applyModules() }
+            if (modules.shelly) {
+                EditRow("IP-Adressen (mit Komma getrennt)", prefs.shellyHosts) { prefs.shellyHosts = it; app.shelly.applyEnabled() }
+                EditRow("Passwort (falls gesetzt)", prefs.shellyPassword, secret = true) { prefs.shellyPassword = it; app.shelly.applyEnabled() }
+                InfoRow("Status", if (shelly.channels.isNotEmpty()) "Verbunden · ${shelly.channels.size} Schalter" else shelly.error ?: "Nicht verbunden")
+                Note(shelly.error?.takeIf { shelly.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
+                Note("Lokal im Heimnetz, ohne Cloud. Unterstützt Shelly Plus/Pro (Gen2 und neuer) und Gen1. Die IP-Adresse im Router fest vergeben, damit sie sich nicht ändert. Hat das Gerät ein Passwort (Benutzer admin), hier eintragen; es gilt für alle Shellys. Namen kommen aus der Shelly-App.")
+            }
+            }
+
+            if (page == "meross") {
+            ToggleRow("Meross nutzen", modules.meross) { prefs.merossEnabled = it; app.applyModules() }
+            if (modules.meross) {
+                EditRow("IP-Adressen (mit Komma getrennt)", prefs.merossHosts) { prefs.merossHosts = it; app.meross.applyEnabled() }
+                InfoRow("Schlüssel", if (prefs.merossKey.isBlank()) "Fehlt" else "Gespeichert")
+                EditRow("Meross-Konto: E-Mail", merossMail) { merossMail = it }
+                EditRow("Meross-Konto: Passwort", merossPw, secret = true) { merossPw = it }
+                ToggleRow("Region: Europa", merossRegion == "eu") { merossRegion = "eu" }
+                ToggleRow("Region: USA", merossRegion == "us") { merossRegion = "us" }
+                ToggleRow("Region: Asien/Pazifik", merossRegion == "ap") { merossRegion = "ap" }
+                if (meross.mfaNeeded) EditRow("Zwei-Faktor-Code", merossMfa) { merossMfa = it }
+                ActionRow(if (meross.keyBusy) "Einen Moment …" else "Schlüssel aus Meross-Konto holen", enabled = !meross.keyBusy && merossMail.isNotBlank() && merossPw.isNotBlank()) {
+                    app.meross.fetchKey(merossMail, merossPw, merossRegion, merossMfa)
+                    merossPw = ""
+                }
+                Note(meross.keyMessage)
+                InfoRow("Status", if (meross.channels.isNotEmpty()) "Verbunden · ${meross.channels.size} Steckdosen" else meross.error ?: "Nicht verbunden")
+                Note(meross.error?.takeIf { meross.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
+                Note("Die Steckdosen werden lokal im Heimnetz gesteuert. Nur einmal wird der Schlüssel aus dem Meross-Konto gebraucht; das Passwort wird nicht gespeichert, die Anmeldung wird danach beendet. IP-Adressen im Router fest vergeben. Namen aus der Meross-App gibt es lokal nicht, die Kacheln heißen nach Modell und Adresse.")
+            }
+            }
+
+            if (page == "sonoff") {
+            ToggleRow("Sonoff AirGuard nutzen", modules.sonoff) { prefs.sonoffEnabled = it; app.applyModules() }
+            if (modules.sonoff) {
+                EditRow("E-Mail (eWeLink-App)", prefs.sonoffEmail) { prefs.sonoffEmail = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("Passwort", prefs.sonoffPassword, secret = true) { prefs.sonoffPassword = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("Ländervorwahl (z. B. +49)", prefs.sonoffCountryCode) { prefs.sonoffCountryCode = it; app.sonoff.applyEnabled() }
+                EditRow("AppID (eWeLink-Entwickler)", prefs.sonoffAppId) { prefs.sonoffAppId = it; app.sonoff.applyEnabled(); app.applyModules() }
+                EditRow("AppSecret", prefs.sonoffAppSecret, secret = true) { prefs.sonoffAppSecret = it; app.sonoff.applyEnabled(); app.applyModules() }
+                InfoRow("Status", if (sonoff.devices.isNotEmpty()) "Verbunden · ${sonoff.devices.size} Geräte" else sonoff.error ?: "Noch keine Daten")
+                Note("Liest den AirGuard über die eWeLink-Cloud (Abfrage alle 2 Minuten). Dafür unter dev.ewelink.cc kostenlos ein Entwicklerkonto anlegen, eine App erstellen und AppID und AppSecret hier eintragen. Der AirGuard hat keinen lokalen eWeLink-Modus. Experimentell: die Feldnamen der Messwerte sind nicht dokumentiert.")
+                Note(sonoff.rawKeys.ifBlank { null }?.let { "Felder: $it" })
+                Note(sonoff.error?.takeIf { sonoff.devices.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
             }
             }
 
@@ -403,14 +464,14 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         }
         pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
         when (pinFlow) {
-            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }) { pin ->
+            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }, autoLen = PinLock.length(prefs), focusOkAtMin = PinLock.length(prefs) == null) { pin ->
                 if (PinLock.verify(prefs, pin)) {
                     if (pinFlow == "old-remove") { PinLock.clear(prefs); pinMsg = "PIN entfernt"; pinFlow = "" }
                     else { pinFirst = ""; pinFlow = "new" }
                     null
                 } else PinLock.lockLeftSec().let { if (it > 0) "Gesperrt für $it s" else "Falscher PIN" }
             }
-            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.MIN} bis ${PinLock.MAX} Ziffern", { pinFlow = "" }) { pin ->
+            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.NEW_LEN} Ziffern", { pinFlow = "" }, autoLen = PinLock.NEW_LEN) { pin ->
                 if (pinFirst.isEmpty()) { pinFirst = pin; null }
                 else if (pin == pinFirst) { PinLock.set(prefs, pin); pinMsg = "PIN gesetzt"; pinFlow = ""; pinFirst = ""; null }
                 else { pinFirst = ""; "Stimmt nicht überein – neu beginnen" }
@@ -496,9 +557,12 @@ private fun InfoRow(label: String, value: String) {
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
-private fun EditRow(label: String, value: String, secret: Boolean = false, modifier: Modifier = Modifier, onCommit: (String) -> Unit) {
+private fun EditRow(label: String, valueIn: String, secret: Boolean = false, modifier: Modifier = Modifier, onCommit: (String) -> Unit) {
+    // Prefs sind kein Compose-State: ohne lokalen Wert bliebe die Zeile nach dem Speichern leer,
+    // bis zufällig etwas anderes (z. B. der Verbindungsstatus) die Seite neu zeichnet.
+    var value by remember(valueIn) { mutableStateOf(valueIn) }
     var editing by remember { mutableStateOf(false) }
-    var draft by remember(value) { mutableStateOf(value) }
+    var draft by remember(valueIn) { mutableStateOf(valueIn) }
     val rowFocus = remember { FocusRequester() }
     val fieldFocus = remember { FocusRequester() }
     var wasEditing by remember { mutableStateOf(false) }
@@ -506,7 +570,12 @@ private fun EditRow(label: String, value: String, secret: Boolean = false, modif
     fun finish() {
         if (!editing) return
         editing = false
-        if (draft != value) onCommit(draft.trim())
+        if (draft != value) {
+            val v = draft.trim()
+            value = v
+            draft = v
+            onCommit(v)
+        }
     }
 
     if (!editing) {
@@ -606,7 +675,7 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
 }
 
 private fun pageTitle(page: String) = when (page) {
-    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
