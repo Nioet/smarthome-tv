@@ -285,8 +285,9 @@ private fun Section(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(ROOM_BG, RoundedCornerShape(PANEL_RADIUS))
             // waagerecht weniger Innenabstand, dafür Luft in der scrollenden Reihe: sonst schneidet sie vergrößerte Kacheln ab
-            .padding(horizontal = PANEL_PADDING - TILE_BLEED, vertical = PANEL_PADDING),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(start = PANEL_PADDING - TILE_BLEED, end = PANEL_PADDING - TILE_BLEED, top = PANEL_PADDING, bottom = PANEL_PADDING - TILE_BLEED),
+        // sichtbar: rundum 14 dp bis zur Kachel, Titel→Kachel 14 dp
+        verticalArrangement = Arrangement.spacedBy(14.dp - TILE_BLEED),
     ) {
         if (!arranging) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED, top = 4.dp))
