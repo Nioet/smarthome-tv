@@ -39,7 +39,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -122,7 +125,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, onOpenSettings)
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(ROOM_GAP), verticalArrangement = Arrangement.spacedBy(ROOM_GAP)) {
                 if (modules.hue && !hue.configured) {
                     Section("Licht") {
                         AccessoryTile(Icons.Rounded.Lightbulb, BS.Lamp, "Hue", "Einrichten", on = false, onClick = onOpenSettings)
@@ -210,8 +213,13 @@ private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
 /** Raum als eigene, leicht abgehobene Fläche (wie in Apple Home): Überschrift und eine Reihe Kacheln. */
 @Composable
 private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
+    // Raum mit der ausgewählten Kachel wird etwas größer, damit um die Kachel mehr Luft ist.
+    var hasFocus by remember { mutableStateOf(false) }
+    val scale by animateFloatAsState(if (hasFocus) 1.04f else 1f, label = "room")
     Column(
         Modifier
+            .onFocusChanged { hasFocus = it.hasFocus }
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .background(ROOM_BG, RoundedCornerShape(PANEL_RADIUS))
             .padding(PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -225,8 +233,11 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
  * Passt den Inhalt immer ganz auf den Bildschirm: Ist er zu hoch, wird er verkleinert und dabei
  * entsprechend breiter umbrochen (mehr Räume nebeneinander). Kein Scrollen auf der Startseite.
  */
-/** Breite einer Raumfläche mit n Kacheln (Kachel 156, Abstand 10, Rand 2×10). */
-private fun rowWidthDp(n: Int) = n * 156 + (n - 1) * 10 + 20
+/** Abstand zwischen den Räumen; groß genug, dass ein vergrößerter Raum nicht an den Nachbarn stößt. */
+private val ROOM_GAP = 24.dp
+
+/** Breite einer Raumfläche mit n Kacheln (Kachel 156, Abstand 10, Rand 2×14). */
+private fun rowWidthDp(n: Int) = n * 156 + (n - 1) * 10 + 28
 
 /**
  * Größe der Startseite:

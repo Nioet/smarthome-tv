@@ -46,8 +46,8 @@ import de.oettlin.smarthometv.R
 val ICON_CIRCLE = 28.dp
 val TILE_PADDING = 10.dp
 val TILE_RADIUS = ICON_CIRCLE / 2 + TILE_PADDING   // 24
-val PANEL_PADDING = 10.dp
-val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 34
+val PANEL_PADDING = 14.dp
+val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 38, konzentrisch zur Kachel
 
 /** Farben wie Best Seat (dunkles Design), Aufbau wie Apple Home. */
 object BS {
@@ -170,10 +170,6 @@ fun AccessoryTile(
             pressedContainerColor = t.color,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Color.Black.copy(alpha = 0.5f), 16.dp)),
-        border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(3.dp, BS.TextOnLight), shape = shape),
-        ),
     ) {
         val fg = if (t.darkText) Color(0xFF3D2E00) else Color.White
         Column(Modifier.padding(TILE_PADDING)) {
