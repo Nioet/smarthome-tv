@@ -121,6 +121,7 @@ fun CoffeeTile(s: HcState, onClick: () -> Unit, onLongClick: () -> Unit) {
         s.appliance?.name?.ifBlank { null } ?: "Kaffeevollautomat",
         coffeeStatus(s),
         on = (s.isOn || s.running) && s.appliance?.connected == true,
+        tone = if ((s.isOn || s.running) && s.appliance?.connected == true) Tone.COFFEE else Tone.OFF,
         warn = s.problems.isNotEmpty() && s.appliance?.connected == true,
         onLongClick = onLongClick,
         onClick = onClick,

@@ -119,7 +119,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null))
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
         Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, onOpenSettings)
+            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, onOpenSettings)
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -162,7 +162,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 // ---------------------------------------------------------------- Kopfzeile
 
 @Composable
-private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, onOpenSettings: () -> Unit) {
+private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, onOpenSettings: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
@@ -172,17 +172,17 @@ private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettl
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             comfee.status?.let { s ->
-                SummaryPill(Icons.Rounded.DeviceThermostat, BS.Warm, "${fmt1(s.temperature)} °C")
-                SummaryPill(Icons.Rounded.WaterDrop, BS.Water, "${s.currentHumidity} %")
-                if (s.tankFull) SummaryPill(Icons.Rounded.LocalDrink, BS.Warn, "Wassertank voll")
+                SummaryPill(Icons.Rounded.DeviceThermostat, temperatureTone(s.temperature), "${fmt1(s.temperature)} °C")
+                SummaryPill(Icons.Rounded.WaterDrop, humidityTone(s.currentHumidity), "${s.currentHumidity} %")
+                if (s.tankFull) SummaryPill(Icons.Rounded.LocalDrink, Tone.BAD, "Wassertank voll")
             }
             val lampsOn = lights.count { it.on && it.kind == HueKind.LIGHT }
             if (lights.isNotEmpty()) {
-                SummaryPill(Icons.Rounded.Lightbulb, BS.Lamp, if (lampsOn == 0) "Alle Lichter aus" else "$lampsOn ${if (lampsOn == 1) "Licht" else "Lichter"} an")
+                SummaryPill(Icons.Rounded.Lightbulb, if (lampsOn > 0) Tone.LIGHT else Tone.OFF, if (lampsOn == 0) "Alle Lichter aus" else "$lampsOn ${if (lampsOn == 1) "Licht" else "Lichter"} an")
             }
-            price?.let { SummaryPill(Icons.Rounded.Bolt, Color(0xFFFF9F0A), it) }
-            coffee.problems.firstOrNull()?.let { SummaryPill(Icons.Rounded.LocalCafe, BS.Warn, alertName(it)) }
-            lights.filter { it.kind == HueKind.FAN && it.on }.forEach { SummaryPill(Icons.Rounded.Air, BS.Fan, "${it.name} an") }
+            price?.let { SummaryPill(Icons.Rounded.Bolt, priceTone(priceLevel), it) }
+            coffee.problems.firstOrNull()?.let { SummaryPill(Icons.Rounded.LocalCafe, Tone.BAD, alertName(it)) }
+            lights.filter { it.kind == HueKind.FAN && it.on }.forEach { SummaryPill(Icons.Rounded.Air, Tone.AIR, "${it.name} an") }
         }
     }
 }
@@ -212,12 +212,11 @@ private fun RoundIconButton(icon: ImageVector, onClick: () -> Unit) {
 private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
     Column(
         Modifier
-            .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(PANEL_RADIUS))
-            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(PANEL_RADIUS))
+            .background(ROOM_BG, RoundedCornerShape(PANEL_RADIUS))
             .padding(PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.Text, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
 }
@@ -341,7 +340,7 @@ private fun ComfeeTiles(
             else -> "Aus · Ziel ${s.targetHumidity} %"
         }
         AccessoryTile(
-            Icons.Rounded.Hvac, BS.Water, "Luftentfeuchter", status, on = s?.on == true,
+            Icons.Rounded.Hvac, BS.Water, "Luftentfeuchter", status, on = s?.on == true, tone = if (s?.on == true) Tone.AIR else Tone.OFF,
             modifier = Modifier.focusRequester(first),
             onLongClick = if (s != null) details else null,
             onClick = { if (s != null) toggle(s) else onOpenSettings() },
@@ -349,15 +348,15 @@ private fun ComfeeTiles(
     }
     if (s == null) return
     run {
-        AccessoryTile(Icons.Rounded.WaterDrop, BS.Water, "Luftfeuchtigkeit", "${s.currentHumidity} %", on = false, onClick = details)
+        AccessoryTile(Icons.Rounded.WaterDrop, BS.Water, "Luftfeuchtigkeit", "${s.currentHumidity} %", on = false, tone = humidityTone(s.currentHumidity), onClick = details)
     }
     run {
-        AccessoryTile(Icons.Rounded.DeviceThermostat, BS.Warm, "Temperatur", "${fmt1(s.temperature)} °C", on = false, onClick = details)
+        AccessoryTile(Icons.Rounded.DeviceThermostat, BS.Warm, "Temperatur", "${fmt1(s.temperature)} °C", on = false, tone = temperatureTone(s.temperature), onClick = details)
     }
     run {
         AccessoryTile(
             Icons.Rounded.LocalDrink, BS.Water, "Wassertank", if (s.tankFull) "Voll – bitte leeren" else "OK",
-            on = false, warn = s.tankFull, onClick = details,
+            on = false, warn = s.tankFull, tone = Tone.GOOD, onClick = details,
         )
     }
 }
@@ -375,7 +374,8 @@ private fun HueTile(l: HueLight, onClick: () -> Unit, onLongClick: (() -> Unit)?
         l.dimmable -> "An · ${percent(l.brightness)} %"
         else -> "An"
     }
-    AccessoryTile(icon, tint, l.name, status, on = l.on && l.reachable, onLongClick = onLongClick, onClick = onClick)
+    val tone = when { !(l.on && l.reachable) -> Tone.OFF; l.kind == HueKind.LIGHT -> Tone.LIGHT; l.kind == HueKind.FAN -> Tone.AIR; else -> Tone.ACTIVE }
+    AccessoryTile(icon, tint, l.name, status, on = l.on && l.reachable, tone = tone, onLongClick = onLongClick, onClick = onClick)
 }
 
 // ---------------------------------------------------------------- Detailfenster

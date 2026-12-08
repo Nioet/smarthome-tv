@@ -109,8 +109,30 @@ fun interTypography(): Typography {
 }
 
 /**
- * Gerätekachel wie in Apple Home: Symbol oben, Name und Zustand unten.
- * Eingeschaltet hell, ausgeschaltet dunkel-transparent; Fokus vergrößert wie in Best Seat.
+ * Farbsystem der Kacheln: die Farbe sagt, was der Zustand bedeutet.
+ * Lichter sind aus schwarz und an gelb; alles andere ist ganz in der Farbe seines Zustands.
+ */
+enum class Tone(val color: Color, val darkText: Boolean = false) {
+    OFF(Color.Black.copy(alpha = 0.75f)),
+    GOOD(Color(0xFF3BA761)),          // gut, günstig, OK, fertig
+    WARN(Color(0xFFD88618)),          // Achtung
+    BAD(Color(0xFFD3473F)),           // schlecht, teuer, Fehler
+    ACTIVE(Color(0xFF227CE7)),        // läuft
+    LIGHT(Color(0xFFE7C622), true),   // Licht an, Sonne
+    AIR(Color(0xFF40A1C5)),           // Luft, Wasser an
+    COFFEE(Color(0xFF9C6B3E)),        // Kaffee an
+}
+
+/** Etwas heller für den Fokus. */
+private fun Tone.focused(): Color =
+    if (this == Tone.OFF) Color.Black.copy(alpha = 0.88f) else androidx.compose.ui.graphics.lerp(color, Color.White, 0.12f)
+
+/** Raumfläche: 80 % Weiß, darauf dunkle Überschrift. */
+val ROOM_BG = Color.White.copy(alpha = 0.80f)
+
+/**
+ * Gerätekachel wie in Apple Home: Symbol oben, Name und Zustand unten, ganz in der Farbe des Zustands.
+ * Ohne [tone] gilt: warn → rot, an → gelb (Licht) bzw. blau, sonst aus.
  */
 @Composable
 fun AccessoryTile(
@@ -121,9 +143,17 @@ fun AccessoryTile(
     on: Boolean,
     modifier: Modifier = Modifier,
     warn: Boolean = false,
+    tone: Tone? = null,
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    val t = when {
+        warn -> Tone.BAD
+        tone != null -> tone
+        on && tint == BS.Lamp -> Tone.LIGHT
+        on -> Tone.ACTIVE
+        else -> Tone.OFF
+    }
     // Konzentrisch wie bei Apple: Kachelradius = Symbolkreis-Radius (14) + Abstand (10)
     val shape = RoundedCornerShape(TILE_RADIUS)
     // Nach langem OK schickt das System beim Loslassen noch einen Klick: den schlucken,
@@ -135,52 +165,58 @@ fun AccessoryTile(
         modifier = modifier.size(width = 156.dp, height = 96.dp),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = when { warn -> BS.Warn.copy(alpha = 0.85f); on -> BS.TileOn; else -> BS.TileOff },
-            focusedContainerColor = when { warn -> BS.Warn; on -> BS.TileOnFocused; else -> BS.TileOffFocused },
-            pressedContainerColor = if (on) BS.TileOn else BS.TileOffFocused,
+            containerColor = t.color,
+            focusedContainerColor = t.focused(),
+            pressedContainerColor = t.color,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Color.Black.copy(alpha = 0.6f), 16.dp)),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Color.Black.copy(alpha = 0.5f), 16.dp)),
         border = ClickableSurfaceDefaults.border(
-            focusedBorder = Border(BorderStroke(2.dp, Color.White.copy(alpha = 0.9f)), shape = shape),
+            focusedBorder = Border(BorderStroke(3.dp, BS.TextOnLight), shape = shape),
         ),
     ) {
-        val light = on && !warn
+        val fg = if (t.darkText) Color(0xFF3D2E00) else Color.White
         Column(Modifier.padding(TILE_PADDING)) {
             Box(
                 Modifier
                     .size(ICON_CIRCLE)
-                    .background(if (light) tint.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.12f), CircleShape),
+                    .background(if (t.darkText) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = if (light) tint else Color.White, modifier = Modifier.size(18.dp))
+                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (light) BS.TextOnLight else BS.Text,
-            )
-            Text(
-                status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (light) BS.TextDimOnLight else if (warn) Color.White else BS.TextDim,
-            )
+            Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
+            Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.85f))
         }
     }
 }
 
-/** Kleine Statuspille unter der Überschrift (wie die Zusammenfassung oben in Apple Home). */
+/** Kleine Statuspille unter der Überschrift, ganz in der Farbe ihres Zustands. */
 @Composable
-fun SummaryPill(icon: ImageVector, tint: Color, text: String) {
+fun SummaryPill(icon: ImageVector, tone: Tone, text: String) {
+    val fg = if (tone.darkText) Color(0xFF3D2E00) else Color.White
     androidx.compose.foundation.layout.Row(
         Modifier
-            .background(Color.White.copy(alpha = 0.10f), RoundedCornerShape(50))
+            .background(tone.color, RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(16.dp))
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = BS.Text)
+        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg)
     }
+}
+
+/** Bewertung von Messwerten für das Farbsystem. */
+fun temperatureTone(c: Double): Tone = when { c in 18.0..23.0 -> Tone.GOOD; c in 16.0..26.0 -> Tone.WARN; else -> Tone.BAD }
+fun humidityTone(p: Int): Tone = when { p in 40..60 -> Tone.GOOD; p in 30..70 -> Tone.WARN; else -> Tone.BAD }
+fun batteryTone(soc: Double?): Tone = when { soc == null -> Tone.OFF; soc >= 50 -> Tone.GOOD; soc >= 20 -> Tone.WARN; else -> Tone.BAD }
+fun priceTone(level: String?): Tone = when (level) {
+    "VERY_CHEAP", "CHEAP" -> Tone.GOOD
+    "NORMAL" -> Tone.WARN
+    "EXPENSIVE", "VERY_EXPENSIVE" -> Tone.BAD
+    else -> Tone.OFF
 }
 
 /** Kachel mit Titel – für die Einstellungen. */

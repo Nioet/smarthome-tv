@@ -72,11 +72,21 @@ fun homeeStatus(n: HomeeNode): String {
     return parts.take(2).joinToString(" · ").ifBlank { "–" }
 }
 
+/** Farbe für homee: Lichter gelb, Fenster offen orange, reine Temperaturfühler nach Temperatur. */
+private fun homeeTone(n: HomeeNode): Tone? {
+    if (!n.available) return Tone.OFF
+    n.attr(T.OPEN_CLOSE)?.let { return if (it.value > 0) Tone.WARN else Tone.GOOD }
+    if (n.attr(T.ON_OFF) == null && n.attr(T.DIMMING_LEVEL) == null && n.attr(T.TARGET_TEMPERATURE) == null)
+        n.attr(T.TEMPERATURE)?.let { return temperatureTone(it.value) }
+    return null
+}
+
 @Composable
 fun HomeeTile(app: App, n: HomeeNode, onDetail: () -> Unit) {
     val (icon, tint) = homeeIcon(n)
     val sw = n.attr(T.ON_OFF)?.takeIf { it.editable }
     AccessoryTile(icon, tint, n.name, homeeStatus(n), on = n.available && homeeOn(n), warn = homeeAlarm(n) != null,
+        tone = homeeTone(n),
         onLongClick = onDetail,
         onClick = { if (sw != null) app.homee.set(n.id, sw.id, if (sw.value > 0) 0.0 else 1.0) else onDetail() })
 }
@@ -124,6 +134,7 @@ fun roborockStatus(d: RoborockDevice): String = if (!d.online) "Offline" else
 fun RoborockTile(d: RoborockDevice, onClick: () -> Unit) {
     val working = d.state in setOf(5, 11, 16, 17, 18, 29) || (d.state ?: 0) in 6301..6310
     AccessoryTile(Icons.Rounded.CleaningServices, BS.Accent, d.name, roborockStatus(d), on = d.online && working,
+        tone = when { !d.online -> Tone.OFF; working -> Tone.ACTIVE; d.state == 8 || d.state == 100 -> Tone.GOOD; else -> Tone.OFF },
         warn = d.online && (d.state == 12 || (d.error ?: 0) > 0), onClick = onClick)
 }
 

@@ -64,6 +64,7 @@ fun DeviceTile(d: HcDevice, onClick: () -> Unit) {
     val (_, icon) = applianceType(d.appliance.type)
     AccessoryTile(icon, Color(0xFF4A90FF), d.appliance.name, deviceStatus(d),
         on = d.appliance.connected && (d.running || d.finished || d.isOn),
+        tone = when { !d.appliance.connected -> Tone.OFF; d.finished -> Tone.GOOD; d.running || d.isOn -> Tone.ACTIVE; else -> Tone.OFF },
         warn = d.appliance.connected && (d.operation?.endsWith(".Error") == true || d.operation?.endsWith(".ActionRequired") == true),
         onClick = onClick)
 }

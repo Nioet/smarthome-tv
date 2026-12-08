@@ -70,14 +70,14 @@ fun TibberTiles(t: TibberState, onOpen: () -> Unit, onSettings: () -> Unit) {
     AccessoryTile(
         Icons.Rounded.Bolt, cur?.let { levelColor(it.level) } ?: Orange, "Strompreis",
         cur?.let { "${cents(it.total)} · ${levelName(it.level)}" } ?: (t.error ?: "Lade …"),
-        on = cur?.level in setOf("VERY_CHEAP", "CHEAP"), onClick = onOpen,
+        on = false, tone = priceTone(cur?.level), onClick = onOpen,
     )
     if (t.liveEnabled) {
         val prod = t.powerProduction ?: 0.0
         AccessoryTile(
             Icons.Rounded.Speed, BS.Accent, if (prod > 0) "Einspeisung" else "Verbrauch jetzt",
             when { prod > 0 -> watts(prod); t.power != null -> watts(t.power); else -> "Warte auf Pulse …" },
-            on = false, onClick = onOpen,
+            on = false, tone = if (prod > 0) Tone.GOOD else Tone.OFF, onClick = onOpen,
         )
         if (t.consumptionToday != null) {
             AccessoryTile(
@@ -171,10 +171,10 @@ fun AnkerTiles(a: AnkerState, onOpen: () -> Unit, onSettings: () -> Unit) {
         return
     }
     AccessoryTile(Icons.Rounded.SolarPower, Orange, "Solar", a.solarPower?.let { watts(it) } ?: "–",
-        on = (a.solarPower ?: 0.0) > 5, onClick = onOpen)
-    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false, onClick = onOpen)
-    AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, onClick = onOpen)
-    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it) + gridText(a), on = false, onClick = onOpen) }
+        on = false, tone = if ((a.solarPower ?: 0.0) > 5) Tone.LIGHT else Tone.OFF, onClick = onOpen)
+    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false, tone = batteryTone(a.batterySoc), onClick = onOpen)
+    AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, tone = if ((a.outputPower ?: 0.0) > 5) Tone.ACTIVE else Tone.OFF, onClick = onOpen)
+    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it) + gridText(a), on = false, tone = if ((a.gridPower ?: 0.0) < -5) Tone.GOOD else Tone.OFF, onClick = onOpen) }
 }
 
 /** "94 % · lädt 300 W" bzw. "entlädt 120 W". */
