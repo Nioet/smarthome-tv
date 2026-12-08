@@ -406,14 +406,14 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
         }
         pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
         when (pinFlow) {
-            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }) { pin ->
+            "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }, autoLen = PinLock.length(prefs), focusOkAtMin = PinLock.length(prefs) == null) { pin ->
                 if (PinLock.verify(prefs, pin)) {
                     if (pinFlow == "old-remove") { PinLock.clear(prefs); pinMsg = "PIN entfernt"; pinFlow = "" }
                     else { pinFirst = ""; pinFlow = "new" }
                     null
                 } else PinLock.lockLeftSec().let { if (it > 0) "Gesperrt für $it s" else "Falscher PIN" }
             }
-            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.MIN} bis ${PinLock.MAX} Ziffern", { pinFlow = "" }) { pin ->
+            "new" -> PinDialog(if (pinFirst.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.NEW_LEN} Ziffern", { pinFlow = "" }, autoLen = PinLock.NEW_LEN) { pin ->
                 if (pinFirst.isEmpty()) { pinFirst = pin; null }
                 else if (pin == pinFirst) { PinLock.set(prefs, pin); pinMsg = "PIN gesetzt"; pinFlow = ""; pinFirst = ""; null }
                 else { pinFirst = ""; "Stimmt nicht überein – neu beginnen" }
