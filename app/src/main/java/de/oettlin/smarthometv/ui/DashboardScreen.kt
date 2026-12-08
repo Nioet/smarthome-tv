@@ -141,7 +141,6 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null) &&
             (!modules.shelly || !shelly.configured || shelly.channels.isNotEmpty() || shelly.error != null) &&
             (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null) &&
-
             (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null))
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
