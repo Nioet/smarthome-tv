@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Hvac
 import androidx.compose.material.icons.rounded.LocalDrink
@@ -55,6 +56,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.runtime.key
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -108,6 +110,10 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
+    // Räume anordnen: "arranging" zeigt die Raumnamen als Griffe, "grabbed" ist der gerade aufgenommene Raum
+    var arranging by remember { mutableStateOf(false) }
+    var grabbed by remember { mutableStateOf<String?>(null) }
+    androidx.activity.compose.BackHandler(enabled = arranging) { if (grabbed != null) grabbed = null else arranging = false }
     val firstTile = remember { FocusRequester() }
     val gear = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
@@ -132,13 +138,14 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null))
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
         Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings)
+            Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
+                arranging) { arranging = !arranging; grabbed = null }
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
             FlowRow(
                 Modifier.onPreviewKeyEvent { e ->
-                    if (e.type == KeyEventType.KeyDown && (e.key == Key.DirectionUp || e.key == Key.DirectionLeft)) {
+                    if (!arranging && e.type == KeyEventType.KeyDown && (e.key == Key.DirectionUp || e.key == Key.DirectionLeft)) {
                         val dir = if (e.key == Key.DirectionUp) FocusDirection.Up else FocusDirection.Left
                         if (!focusManager.moveFocus(dir)) runCatching { gear.requestFocus() }
                         true
@@ -156,9 +163,24 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 val catalog = deviceCatalog(app)
                 val byRoom = LinkedHashMap<String, MutableList<DeviceRef>>()
                 catalog.forEach { d -> byRoom.getOrPut(roomFor(app, d)) { mutableListOf() } += d }
-                byRoom.forEach { (room, refs) ->
-                    Section(room) {
-                        refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, firstTile, onOpenSettings) { detail = it } }
+                // Gespeicherte Reihenfolge zuerst; unbekannte (neue) Räume folgen in der Standardreihenfolge (sortedBy ist stabil)
+                val order = app.prefs.roomOrder
+                val rooms = byRoom.keys.sortedBy { r -> order.indexOf(r).let { if (it < 0) Int.MAX_VALUE else it } }
+                fun moveRoom(room: String, delta: Int) {
+                    val i = rooms.indexOf(room)
+                    val j = i + delta
+                    if (i < 0 || j !in rooms.indices) return
+                    val next = rooms.toMutableList()
+                    next[i] = rooms[j]; next[j] = rooms[i]
+                    app.prefs.roomOrder = next
+                    app.roomChanges.value++
+                }
+                rooms.forEach { room ->
+                    val refs = byRoom.getValue(room)
+                    key(room) {
+                        Section(room, arranging, grabbed == room, onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
+                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, firstTile, onOpenSettings) { detail = it } }
+                        }
                     }
                 }
             }
@@ -185,13 +207,17 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 // ---------------------------------------------------------------- Kopfzeile
 
 @Composable
-private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, gear: FocusRequester, onOpenSettings: () -> Unit) {
+private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, gear: FocusRequester, onOpenSettings: () -> Unit,
+    arranging: Boolean, onToggleArrange: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Spacer(Modifier.weight(1f))
+            if (arranging) Text("Räume anordnen – Zurück zum Beenden", fontSize = 15.sp, color = BS.TextDim)
             Spacer(Modifier.width(16.dp))
-            RoundIconButton(Icons.Rounded.Settings, Modifier.focusRequester(gear), onOpenSettings)
+            RoundIconButton(Icons.Rounded.Edit, Modifier, "Räume anordnen", onToggleArrange)
+            Spacer(Modifier.width(12.dp))
+            RoundIconButton(Icons.Rounded.Settings, Modifier.focusRequester(gear), "Einstellungen", onOpenSettings)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             comfee.status?.let { s ->
@@ -211,7 +237,7 @@ private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettl
 }
 
 @Composable
-private fun RoundIconButton(icon: ImageVector, modifier: Modifier, onClick: () -> Unit) {
+private fun RoundIconButton(icon: ImageVector, modifier: Modifier, description: String, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = modifier.size(42.dp),
@@ -225,14 +251,21 @@ private fun RoundIconButton(icon: ImageVector, modifier: Modifier, onClick: () -
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
     ) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = "Einstellungen", modifier = Modifier.size(22.dp))
+            Icon(icon, contentDescription = description, modifier = Modifier.size(22.dp))
         }
     }
 }
 
 /** Raum als eigene, leicht abgehobene Fläche (wie in Apple Home): Überschrift und eine Reihe Kacheln. */
 @Composable
-private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
+private fun Section(
+    title: String,
+    arranging: Boolean = false,
+    grabbed: Boolean = false,
+    onGrab: () -> Unit = {},
+    onMove: (Int) -> Unit = {},
+    tiles: @Composable RowScope.() -> Unit,
+) {
     // Raum mit der ausgewählten Kachel wird etwas größer, damit um die Kachel mehr Luft ist.
     var hasFocus by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (hasFocus) 1.04f else 1f, label = "room")
@@ -244,7 +277,37 @@ private fun Section(title: String, tiles: @Composable RowScope.() -> Unit) {
             .padding(PANEL_PADDING),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+        if (!arranging) {
+            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
+        } else {
+            // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
+            Surface(
+                onClick = onGrab,
+                modifier = Modifier.onPreviewKeyEvent { e ->
+                    if (!grabbed) return@onPreviewKeyEvent false
+                    val delta = when (e.key) {
+                        Key.DirectionLeft, Key.DirectionUp -> -1
+                        Key.DirectionRight, Key.DirectionDown -> 1
+                        else -> return@onPreviewKeyEvent false
+                    }
+                    if (e.type == KeyEventType.KeyDown) onMove(delta)
+                    true
+                },
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                colors = ClickableSurfaceDefaults.colors(
+                    containerColor = if (grabbed) Tone.LIGHT.color.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.08f),
+                    focusedContainerColor = if (grabbed) Tone.LIGHT.color else BS.TextOnLight,
+                    contentColor = BS.TextOnLight,
+                    focusedContentColor = if (grabbed) BS.TextOnLight else Color.White,
+                ),
+            ) {
+                Text(
+                    if (grabbed) "◀  $title  ▶" else title,
+                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                )
+            }
+        }
         // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
     }
