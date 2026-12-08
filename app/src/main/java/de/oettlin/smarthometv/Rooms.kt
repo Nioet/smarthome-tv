@@ -36,3 +36,64 @@ fun deviceCatalog(app: App): List<DeviceRef> {
 
 /** Raum eines Geräts: vom Nutzer gewählt, sonst Standard. */
 fun roomFor(app: App, d: DeviceRef): String = app.prefs.roomOf(d.key) ?: d.defaultRoom
+
+// ============================================================================
+// Raumverwaltung (Einstellungen → Räume)
+// ============================================================================
+
+/** Alle Räume (mit Geräten oder vom Nutzer angelegt) in der Reihenfolge der Startseite. */
+fun orderedRooms(app: App): List<String> {
+    val names = LinkedHashSet<String>()
+    deviceCatalog(app).forEach { names += roomFor(app, it) }
+    names += app.prefs.customRooms
+    val order = app.prefs.roomOrder
+    return names.sortedBy { r -> order.indexOf(r).let { if (it < 0) Int.MAX_VALUE else it } }
+}
+
+fun deviceCount(app: App, room: String): Int = deviceCatalog(app).count { roomFor(app, it) == room }
+
+private fun changed(app: App) { app.roomChanges.value++ }
+
+/** Legt einen leeren Raum an. Liefert false bei leerem oder bereits vorhandenem Namen. */
+fun addRoom(app: App, name: String): Boolean {
+    val n = name.trim()
+    if (n.isEmpty() || n in orderedRooms(app)) return false
+    val order = orderedRooms(app)
+    app.prefs.customRooms = app.prefs.customRooms + n
+    app.prefs.roomOrder = order + n
+    changed(app)
+    return true
+}
+
+/** Benennt einen Raum um: seine Geräte wechseln mit. Existiert der Name schon, werden beide Räume zusammengelegt. */
+fun renameRoom(app: App, old: String, name: String): Boolean {
+    val n = name.trim()
+    if (n.isEmpty() || n == old) return false
+    val order = orderedRooms(app)
+    deviceCatalog(app).filter { roomFor(app, it) == old }.forEach { app.prefs.setRoom(it.key, n) }
+    app.prefs.customRooms = app.prefs.customRooms.map { if (it == old) n else it }.distinct()
+    app.prefs.roomOrder = order.map { if (it == old) n else it }.distinct()
+    changed(app)
+    return true
+}
+
+/** Verschiebt einen Raum um [delta] Plätze in der Reihenfolge. */
+fun moveRoom(app: App, room: String, delta: Int) {
+    val list = orderedRooms(app).toMutableList()
+    val i = list.indexOf(room)
+    val j = i + delta
+    if (i < 0 || j !in list.indices) return
+    list[i] = list[j].also { list[j] = list[i] }
+    app.prefs.roomOrder = list
+    changed(app)
+}
+
+/** Löscht einen leeren Raum. Räume mit Geräten bleiben (erst die Geräte verschieben). */
+fun deleteRoom(app: App, room: String): Boolean {
+    if (deviceCount(app, room) > 0) return false
+    val order = orderedRooms(app)
+    app.prefs.customRooms = app.prefs.customRooms - room
+    app.prefs.roomOrder = order - room
+    changed(app)
+    return true
+}
