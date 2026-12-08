@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -46,6 +47,9 @@ import de.oettlin.smarthometv.R
 val ICON_CIRCLE = 28.dp
 val TILE_PADDING = 10.dp
 val TILE_RADIUS = ICON_CIRCLE / 2 + TILE_PADDING   // 24
+/** Im Anordnen-Modus sind die Kacheln gesperrt: nicht auswählbar, nur die Räume. */
+val LocalTilesLocked = androidx.compose.runtime.compositionLocalOf { false }
+
 val PANEL_PADDING = 14.dp
 val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 38, konzentrisch zur Kachel
 
@@ -159,10 +163,11 @@ fun AccessoryTile(
     // Nach langem OK schickt das System beim Loslassen noch einen Klick: den schlucken,
     // sonst schaltet z. B. die Kaffeemaschine ein, obwohl man nur ins Menü wollte.
     var longPressed by remember { mutableStateOf(false) }
+    val locked = LocalTilesLocked.current
     Surface(
         onClick = { if (longPressed) longPressed = false else onClick() },
         onLongClick = onLongClick?.let { lc -> { longPressed = true; lc() } },
-        modifier = modifier.size(width = 156.dp, height = 96.dp),
+        modifier = modifier.focusProperties { canFocus = !locked }.size(width = 156.dp, height = 96.dp),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = t.color,

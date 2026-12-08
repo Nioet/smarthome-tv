@@ -3,6 +3,9 @@ package de.oettlin.smarthometv.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.foundation.focusable
 import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -282,55 +285,63 @@ private fun Section(
     onMove: (Int) -> Unit = {},
     tiles: @Composable RowScope.() -> Unit,
 ) {
-    // Raum mit der ausgewählten Kachel wird etwas größer, damit um die Kachel mehr Luft ist.
+    // Raum mit der ausgewählten Kachel wird etwas größer, damit um die Kachel mehr Luft ist (nicht beim Anordnen).
+    // Beim Anordnen ist der ganze Raum das auswählbare Element: OK nimmt ihn auf, Pfeiltasten verschieben ihn
+    // (links/oben = früher, rechts/unten = später), OK legt ihn ab. Die Kacheln sind dann gesperrt.
     var hasFocus by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (hasFocus) 1.04f else 1f, label = "room")
-    Column(
+    val scale by animateFloatAsState(if (hasFocus && !arranging) 1.04f else 1f, label = "room")
+    val bg by androidx.compose.animation.animateColorAsState(
+        when {
+            arranging && grabbed -> Color.White
+            arranging && hasFocus -> Color.White.copy(alpha = 0.93f)
+            arranging -> Color.White.copy(alpha = 0.55f)
+            else -> ROOM_BG
+        }, label = "roomBg")
+    Box(
         modifier
             .onFocusChanged { hasFocus = it.hasFocus }
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .background(ROOM_BG, RoundedCornerShape(PANEL_RADIUS))
+            .then(if (arranging) Modifier.onPreviewKeyEvent { e ->
+                when (e.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (e.type == KeyEventType.KeyUp) onGrab(); true }
+                    Key.DirectionLeft, Key.DirectionUp, Key.DirectionRight, Key.DirectionDown -> {
+                        if (!grabbed) return@onPreviewKeyEvent false
+                        val delta = if (e.key == Key.DirectionLeft || e.key == Key.DirectionUp) -1 else 1
+                        if (e.type == KeyEventType.KeyDown) onMove(delta)
+                        true
+                    }
+                    else -> false
+                }
+            }.focusable() else Modifier)
+            .graphicsLayer { scaleX = scale; scaleY = scale },
+    ) {
+    Column(
+        Modifier
+            .background(bg, RoundedCornerShape(PANEL_RADIUS))
             // waagerecht weniger Innenabstand, dafür Luft in der scrollenden Reihe: sonst schneidet sie vergrößerte Kacheln ab
             .padding(start = PANEL_PADDING - TILE_BLEED, end = PANEL_PADDING - TILE_BLEED, top = PANEL_PADDING, bottom = PANEL_PADDING - TILE_BLEED),
         // sichtbar: rundum 14 dp bis zur Kachel, Titel→Kachel 14 dp
         verticalArrangement = Arrangement.spacedBy(14.dp - TILE_BLEED),
     ) {
-        // Titelzeile mit fester Höhe: der größere Griff im Anordnen-Modus ragt nur darüber hinaus, der Raum wird nicht höher
         Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
-        if (!arranging) {
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED))
-        } else {
-            // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
-            Surface(
-                onClick = onGrab,
-                modifier = Modifier.wrapContentHeight(unbounded = true).padding(start = TILE_BLEED).onPreviewKeyEvent { e ->
-                    if (!grabbed) return@onPreviewKeyEvent false
-                    val delta = when (e.key) {
-                        Key.DirectionLeft, Key.DirectionUp -> -1
-                        Key.DirectionRight, Key.DirectionDown -> 1
-                        else -> return@onPreviewKeyEvent false
-                    }
-                    if (e.type == KeyEventType.KeyDown) onMove(delta)
-                    true
-                },
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (grabbed) Tone.LIGHT.color.copy(alpha = 0.5f) else Color.Black.copy(alpha = 0.08f),
-                    focusedContainerColor = if (grabbed) Tone.LIGHT.color else BS.TextOnLight,
-                    contentColor = BS.TextOnLight,
-                    focusedContentColor = if (grabbed) BS.TextOnLight else Color.White,
-                ),
-            ) {
-                Text(
-                    if (grabbed) "◀  $title  ▶" else title,
-                    fontSize = 16.sp, fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-                )
-            }
-        }
         }
         // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
-        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = TILE_BLEED, vertical = TILE_BLEED), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+        androidx.compose.runtime.CompositionLocalProvider(LocalTilesLocked provides arranging) {
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = TILE_BLEED, vertical = TILE_BLEED), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+        }
+    }
+    if (arranging && grabbed) {
+        MoveArrow(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, Modifier.align(Alignment.CenterStart).offset(x = (-15).dp))
+        MoveArrow(Icons.AutoMirrored.Rounded.KeyboardArrowRight, Modifier.align(Alignment.CenterEnd).offset(x = 15.dp))
+    }
+    }
+}
+
+/** Pfeil am Rand des aufgenommenen Raums: zeigt, dass er sich mit links/rechts verschieben lässt. */
+@Composable
+private fun MoveArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
+    Box(modifier.size(30.dp).background(BS.TextOnLight, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -405,6 +416,9 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
     var settled by remember { mutableStateOf(false) }
     var ups by remember(key, tilesPerRow) { mutableStateOf(0) }
     var scroll by remember(key, tilesPerRow) { mutableStateOf(tilesPerRow > 0) }
+    // Ragt der Inhalt nur knapp (bis 10 %) über den Bildschirm, wird er minimal verkleinert statt zu scrollen:
+    // sonst rutscht die Seite beim Wechsel in eine untere Reihe ein Stück nach oben.
+    var squeeze by remember(key, tilesPerRow) { mutableStateOf(1f) }
     val scrollState = rememberScrollState()
     Box(modifier.layout { measurable, constraints ->
         val maxW = constraints.maxWidth
@@ -413,8 +427,13 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
         val s = if (tilesPerRow > 0) (maxW / rowWidthDp(tilesPerRow).dp.toPx()).coerceIn(0.4f, 1.4f) else scale
         // Im Scroll-Modus auf Bildschirmhöhe begrenzen. Sonst sehr hoch, aber endlich: verticalScroll (immer in der Kette, siehe unten)
         // wirft bei unendlicher Höhe; so misst es den ganzen Inhalt und FitToScreen sieht die echte Höhe.
-        val inner = androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = if (scroll) (maxH / s).toInt() else (maxH / s).toInt() * 20)
+        val inner = androidx.compose.ui.unit.Constraints(maxWidth = (maxW / s).toInt(), maxHeight = if (scroll) (maxH / (s * squeeze)).toInt() else (maxH / s).toInt() * 20)
         val p = measurable.measure(inner)
+        if (scroll) {
+            val over = scrollState.maxValue
+            if (over > 0 && over <= p.height * 0.1f) squeeze *= p.height.toFloat() / (p.height + over)
+        }
+        val drawS = if (scroll) s * squeeze else s
         val needed = p.height * s
         if (tilesPerRow > 0) {
             if (!settled && ready) settled = true
@@ -427,7 +446,7 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
         }
         layout(maxW, maxH) {
             p.placeRelativeWithLayer(0, 0) {
-                scaleX = s; scaleY = s
+                scaleX = drawS; scaleY = drawS
                 alpha = if (settled) 1f else 0f
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
             }
