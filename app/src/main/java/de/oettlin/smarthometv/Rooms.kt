@@ -5,7 +5,7 @@ data class DeviceRef(val key: String, val name: String, val defaultRoom: String)
 
 /**
  * Alle Geräte, die gerade auf der Startseite erscheinen können, in der Reihenfolge der Startseite.
- * Schlüssel: "comfee", "hue:<id>", "hc:<haId>", "tibber", "anker", "homee:<id>", "roborock:<duid>".
+ * Schlüssel: "comfee", "hue:<id>", "hc:<haId>", "tibber", "anker", "homee:<id>", "roborock:<duid>", "shelly:<host>/<channel>", "meross:<host>/<channel>".
  */
 fun deviceCatalog(app: App): List<DeviceRef> {
     val m = app.modules.value
@@ -26,6 +26,8 @@ fun deviceCatalog(app: App): List<DeviceRef> {
         out += DeviceRef("homee:${n.id}", n.name, n.group ?: "homee")
     }
     if (m.roborock) app.roborock.state.value.devices.forEach { d -> out += DeviceRef("roborock:${d.duid}", d.name, "Saugroboter") }
+    if (m.shelly) app.shelly.state.value.channels.forEach { c -> out += DeviceRef("shelly:${c.key}", c.name, "Schalter") }
+    if (m.meross) app.meross.state.value.channels.forEach { c -> out += DeviceRef("meross:${c.key}", c.name, "Steckdosen") }
     if (m.tibber) out += DeviceRef("tibber", "Strom (Tibber)", "Strom")
     if (m.anker) out += DeviceRef("anker", "Anker SOLIX", app.anker.state.value.siteName ?: "Solar")
     return out

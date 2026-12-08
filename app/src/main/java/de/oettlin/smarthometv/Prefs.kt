@@ -136,6 +136,28 @@ class Prefs(context: Context) {
         get() = raw.getString("homee_password", "") ?: ""
         set(v) = raw.edit().putString("homee_password", v).apply()
 
+    // Shelly (local, no cloud): comma-separated IPs or host names, optional device password (user "admin")
+    var shellyEnabled: Boolean
+        get() = raw.getBoolean("shelly_enabled", false)
+        set(v) = raw.edit().putBoolean("shelly_enabled", v).apply()
+    var shellyHosts: String
+        get() = raw.getString("shelly_hosts", "") ?: ""
+        set(v) = raw.edit().putString("shelly_hosts", v.trim()).apply()
+    var shellyPassword: String
+        get() = raw.getString("shelly_password", "") ?: ""
+        set(v) = raw.edit().putString("shelly_password", v).apply()
+
+    // Meross (local after a one-time key lookup): comma-separated IPs, account key from the Meross cloud (the password is never stored)
+    var merossEnabled: Boolean
+        get() = raw.getBoolean("meross_enabled", false)
+        set(v) = raw.edit().putBoolean("meross_enabled", v).apply()
+    var merossHosts: String
+        get() = raw.getString("meross_hosts", "") ?: ""
+        set(v) = raw.edit().putString("meross_hosts", v.trim()).apply()
+    var merossKey: String
+        get() = raw.getString("meross_key", "") ?: ""
+        set(v) = raw.edit().putString("meross_key", v.trim()).apply()
+
     // Roborock (Cloud der Roborock-App, Anmeldung per E-Mail-Code)
     var roborockEnabled: Boolean
         get() = raw.getBoolean("roborock_enabled", false)

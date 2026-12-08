@@ -13,6 +13,8 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |
 | **Anker SOLIX** (Solarbank/Powerstation) | Cloud (inoffiziell) | Solarleistung, Akkustand, Ausgang, Hausverbrauch – *experimentell* |
 | **homee** | lokal über den homee-Würfel | Schalter, Dimmer, Thermostate, Rollos, Sensoren – *neu, zum Testen* |
+| **Shelly** (Unterputz-Schalter) | lokal im WLAN, ohne Cloud (Gen2+ und Gen1) | Schalter an/aus pro Kanal, aktuelle Leistung, Namen aus der Shelly-App – *neu, zum Testen* |
+| **Meross** (Steckdosen) | lokal im WLAN; Schlüssel einmalig aus dem Meross-Konto | Steckdose an/aus pro Anschluss, aktuelle Leistung bei Modellen mit Messung (z. B. MSS310) – *neu, zum Testen* |
 | **Roborock** | Cloud (inoffiziell, Anmeldung per E-Mail-Code) | Saugroboter: Zustand und Akku (alle 20 min); Steuern folgt – *neu, zum Testen* |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
@@ -88,6 +90,15 @@ Preise holt die App nur ein paarmal am Tag (Tibber bittet darum); mit einem **Pu
 „Anker nutzen“ einschalten, E-Mail und Passwort des Anker-App-Kontos eintragen, Land (z. B. `DE`).
 Die Schnittstelle ist nicht offiziell; sie ist nach [anker-solix-api](https://github.com/thomluther/anker-solix-api) nachgebaut. Das Passwort bleibt auf dem TV gespeichert,
 weil sich die Anmeldung alle paar Tage erneuert. Die Feldnamen der Anlage sind nicht dokumentiert: Stimmen Werte nicht, die Zeile „Felder“ in den Einstellungen abfotografieren.
+
+### Shelly (Unterputz-Schalter)
+Einstellungen → Shelly: einschalten, die IP-Adressen der Shellys eintragen (mit Komma getrennt, im Router am besten fest vergeben) und bei gesetztem Geräte-Passwort dieses eintragen (Benutzer `admin`, gilt für alle Shellys).
+Die App erkennt Gen2+ (Plus, Pro, Gen3) und Gen1 selbst. Ein Shelly 2.5 im Rollermodus erscheint als Rollladen (OK: auf/zu, während der Fahrt: Stopp). Jeder Schaltkanal wird eine Kachel (OK schaltet, bei Messung steht die Leistung dabei) und lässt sich wie alle Geräte einem Raum zuordnen.
+
+### Meross (Steckdosen)
+Einstellungen → Meross: einschalten, die IP-Adressen der Steckdosen eintragen (mit Komma getrennt, im Router fest vergeben). Die Geräte reden lokal nur mit einem Konto-Schlüssel, den es nur bei Meross gibt:
+E-Mail, Passwort und Region eingeben und „Schlüssel aus Meross-Konto holen“. Die App meldet sich einmal an, speichert nur den Schlüssel (nicht das Passwort) und meldet sich wieder ab. Danach läuft alles lokal ohne Cloud.
+Jeder Anschluss wird eine Kachel (OK schaltet, bei Messmodellen steht die Leistung dabei). Namen aus der Meross-App liegen nur in der Cloud; die Kacheln heißen nach Modell und Adresse.
 
 ### Apple Home
 „Mit Apple Home verbinden“ einschalten, dann am iPhone: Home-App → **+ → Gerät hinzufügen → Weitere Optionen …** → „Smarthome TV“ → Code vom TV eingeben.
