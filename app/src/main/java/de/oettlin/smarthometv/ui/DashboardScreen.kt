@@ -116,6 +116,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     // Räume anordnen: "arranging" zeigt die Raumnamen als Griffe, "grabbed" ist der gerade aufgenommene Raum
     var arranging by remember { mutableStateOf(false) }
     var grabbed by remember { mutableStateOf<String?>(null) }
+    var roomOrder by remember { mutableStateOf(app.prefs.roomOrder) }
     androidx.activity.compose.BackHandler(enabled = arranging) { if (grabbed != null) grabbed = null else arranging = false }
     val firstTile = remember { FocusRequester() }
     val gear = remember { FocusRequester() }
@@ -149,6 +150,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
+            // FlowRow ordnet verschobene Räume nicht neu an: bei neuer Reihenfolge neu aufbauen (der aufgenommene Raum holt sich den Fokus zurück)
+            key(roomOrder) {
             FlowRow(
                 Modifier.onPreviewKeyEvent { e ->
                     if (!arranging && e.type == KeyEventType.KeyDown && (e.key == Key.DirectionUp || e.key == Key.DirectionLeft)) {
@@ -170,7 +173,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 val byRoom = LinkedHashMap<String, MutableList<DeviceRef>>()
                 catalog.forEach { d -> byRoom.getOrPut(roomFor(app, d)) { mutableListOf() } += d }
                 // Gespeicherte Reihenfolge zuerst; unbekannte (neue) Räume folgen in der Standardreihenfolge (sortedBy ist stabil)
-                val order = app.prefs.roomOrder
+                val order = roomOrder
                 val rooms = byRoom.keys.sortedBy { r -> order.indexOf(r).let { if (it < 0) Int.MAX_VALUE else it } }
                 fun moveRoom(room: String, delta: Int) {
                     val i = rooms.indexOf(room)
@@ -179,7 +182,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                     val next = rooms.toMutableList()
                     next[i] = rooms[j]; next[j] = rooms[i]
                     app.prefs.roomOrder = next
-                    app.roomChanges.value++
+                    roomOrder = next // Compose-State: die Startseite ordnet sofort neu
                 }
                 rooms.forEach { room ->
                     val refs = byRoom.getValue(room)
@@ -189,6 +192,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                         }
                     }
                 }
+            }
             }
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
@@ -287,9 +291,11 @@ private fun Section(
             Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp, top = 4.dp))
         } else {
             // Griff: OK nimmt den Raum auf, Pfeiltasten verschieben ihn (links/oben = früher, rechts/unten = später), OK legt ihn ab
+            val gripFocus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { if (grabbed) { delay(50); runCatching { gripFocus.requestFocus() } } }
             Surface(
                 onClick = onGrab,
-                modifier = Modifier.onPreviewKeyEvent { e ->
+                modifier = Modifier.focusRequester(gripFocus).onPreviewKeyEvent { e ->
                     if (!grabbed) return@onPreviewKeyEvent false
                     val delta = when (e.key) {
                         Key.DirectionLeft, Key.DirectionUp -> -1
