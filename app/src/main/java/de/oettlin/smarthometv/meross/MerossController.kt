@@ -283,8 +283,8 @@ class MerossController(private val prefs: Prefs, private val scope: CoroutineSco
                 throw Exception("Falsche Region")
             }
             1004, 1008 -> throw Exception("E-Mail oder Passwort falsch")
-            1032 -> throw MfaRequired()
-            1033 -> throw Exception("Zwei-Faktor-Code falsch")
+            1033 -> throw MfaRequired()
+            1032 -> throw Exception("Zwei-Faktor-Code falsch")
             1301 -> throw Exception("Zu viele Anmeldungen, später noch einmal versuchen")
             else -> throw Exception("Meross-Cloud: Fehler $code")
         }
