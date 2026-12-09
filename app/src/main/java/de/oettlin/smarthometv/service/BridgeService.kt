@@ -73,7 +73,8 @@ class BridgeService : Service() {
             bridge.stop()
             val withComfee = prefs.comfeeConfigured && prefs.comfeeHomeKit
             val withCoffee = prefs.hcEnabled && prefs.hcHomeKit && app.homeConnect.state.value.loggedIn
-            if (!prefs.homekitEnabled || (!withComfee && !withCoffee)) {
+            val extra = de.oettlin.smarthometv.homekit.BridgeCatalog.build(app)
+            if (!prefs.homekitEnabled || (!withComfee && !withCoffee && extra.isEmpty())) {
                 bridge.coffeeName = null
                 _status.value = BridgeStatus(
                     pin = PrefsAuthInfo.pin(prefs.raw),
@@ -84,7 +85,7 @@ class BridgeService : Service() {
             // Nach dem Booten kann das Netz noch fehlen: einige Male versuchen
             repeat(10) { attempt ->
                 try {
-                    bridge.start(prefs.raw, app.comfee, app.homeConnect, withComfee, withCoffee)
+                    bridge.start(prefs.raw, app.comfee, app.homeConnect, withComfee, withCoffee, extra)
                     _status.value = BridgeStatus(
                         running = true,
                         paired = PrefsAuthInfo.isPaired(prefs.raw),

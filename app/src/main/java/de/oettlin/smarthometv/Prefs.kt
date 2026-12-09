@@ -40,6 +40,30 @@ class Prefs(context: Context) {
     var comfeeHomeKit: Boolean
         get() = raw.getBoolean("comfee_homekit", true)
         set(v) = raw.edit().putBoolean("comfee_homekit", v).apply()
+    var hueHomeKit: Boolean
+        get() = raw.getBoolean("hue_homekit", false)
+        set(v) = raw.edit().putBoolean("hue_homekit", v).apply()
+    var shellyHomeKit: Boolean
+        get() = raw.getBoolean("shelly_homekit", false)
+        set(v) = raw.edit().putBoolean("shelly_homekit", v).apply()
+    var merossHomeKit: Boolean
+        get() = raw.getBoolean("meross_homekit", false)
+        set(v) = raw.edit().putBoolean("meross_homekit", v).apply()
+    var homeeHomeKit: Boolean
+        get() = raw.getBoolean("homee_homekit", false)
+        set(v) = raw.edit().putBoolean("homee_homekit", v).apply()
+    var sonoffHomeKit: Boolean
+        get() = raw.getBoolean("sonoff_homekit", false)
+        set(v) = raw.edit().putBoolean("sonoff_homekit", v).apply()
+    var roborockHomeKit: Boolean
+        get() = raw.getBoolean("roborock_homekit", false)
+        set(v) = raw.edit().putBoolean("roborock_homekit", v).apply()
+    var tibberHomeKit: Boolean
+        get() = raw.getBoolean("tibber_homekit", false)
+        set(v) = raw.edit().putBoolean("tibber_homekit", v).apply()
+    var ankerHomeKit: Boolean
+        get() = raw.getBoolean("anker_homekit", false)
+        set(v) = raw.edit().putBoolean("anker_homekit", v).apply()
     var hcHomeKit: Boolean
         get() = raw.getBoolean("hc_homekit", true)
         set(v) = raw.edit().putBoolean("hc_homekit", v).apply()
@@ -121,6 +145,14 @@ class Prefs(context: Context) {
     var roomOrder: List<String>
         get() = (raw.getString("room_order", "") ?: "").split('\n').filter { it.isNotBlank() }
         set(v) = raw.edit().putString("room_order", v.joinToString("\n")).apply()
+
+    /** Auf der Startseite ausgeblendete Räume und Geräte (Geräte-Schlüssel wie im Katalog). */
+    var hiddenRooms: Set<String>
+        get() = (raw.getString("hidden_rooms", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(v) = raw.edit().putString("hidden_rooms", v.joinToString("\n")).apply()
+    var hiddenDevices: Set<String>
+        get() = (raw.getString("hidden_devices", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(v) = raw.edit().putString("hidden_devices", v.joinToString("\n")).apply()
 
     /** Vom Nutzer angelegte Räume, auch solange sie noch leer sind (sonst gäbe es sie erst mit dem ersten Gerät). */
     var customRooms: List<String>

@@ -1,8 +1,11 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package de.oettlin.smarthometv.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.foundation.focusable
@@ -155,8 +158,9 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.shelly || !shelly.configured || shelly.channels.isNotEmpty() || shelly.error != null) &&
             (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null) &&
             (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null))
-        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = 24.dp), app.prefs, layoutKey, ready, perRow) {
-        Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // Oben/unten kein Rand außerhalb des Scrollbereichs: sonst schneidet er die Räume 24 dp vor dem Bildschirmrand ab
+        FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp), app.prefs, layoutKey, ready, perRow) {
+        Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
                 arranging) { arranging = !arranging; grabbed = null }
 
@@ -180,7 +184,12 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 @Suppress("UNUSED_VARIABLE") val rc = roomTick
                 val catalog = deviceCatalog(app)
                 val byRoom = LinkedHashMap<String, MutableList<DeviceRef>>()
-                catalog.forEach { d -> byRoom.getOrPut(roomFor(app, d)) { mutableListOf() } += d }
+                // Ausgeblendete Räume und Geräte erscheinen nicht (Einstellungen → Räume / Geräte)
+                val hiddenRooms = app.prefs.hiddenRooms; val hiddenDevices = app.prefs.hiddenDevices
+                catalog.filter { it.key !in hiddenDevices }.forEach { d ->
+                    val r = roomFor(app, d)
+                    if (r !in hiddenRooms) byRoom.getOrPut(r) { mutableListOf() } += d
+                }
                 // Gespeicherte Reihenfolge zuerst; unbekannte (neue) Räume folgen in der Standardreihenfolge (sortedBy ist stabil)
                 val order = roomOrder
                 val rooms = byRoom.keys.sortedBy { r -> order.indexOf(r).let { if (it < 0) Int.MAX_VALUE else it } }
@@ -285,20 +294,23 @@ private fun Section(
     onMove: (Int) -> Unit = {},
     tiles: @Composable RowScope.() -> Unit,
 ) {
-    // Raum mit der ausgewählten Kachel wird etwas größer, damit um die Kachel mehr Luft ist (nicht beim Anordnen).
+    // Wie in Apple Home: Räume ohne Fläche und ohne Vergrößerung, nur Titel und Kacheln (bei Bedarf mehrzeilig).
     // Beim Anordnen ist der ganze Raum das auswählbare Element: OK nimmt ihn auf, Pfeiltasten verschieben ihn
     // (links/oben = früher, rechts/unten = später), OK legt ihn ab. Die Kacheln sind dann gesperrt.
     var hasFocus by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (hasFocus && !arranging) 1.04f else 1f, label = "room")
+    // Beim Scrollen den ganzen Raum ins Bild holen, nicht nur die ausgewählte Kachel
+    val bring = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    LaunchedEffect(hasFocus) { if (hasFocus) runCatching { bring.bringIntoView() } }
     val bg by androidx.compose.animation.animateColorAsState(
         when {
-            arranging && grabbed -> Color.White
-            arranging && hasFocus -> Color.White.copy(alpha = 0.93f)
-            arranging -> Color.White.copy(alpha = 0.55f)
-            else -> ROOM_BG
+            arranging && grabbed -> Color.White.copy(alpha = 0.30f)
+            arranging && hasFocus -> Color.White.copy(alpha = 0.18f)
+            arranging -> Color.White.copy(alpha = 0.06f)
+            else -> Color.Transparent
         }, label = "roomBg")
     Box(
         modifier
+            .bringIntoViewRequester(bring)
             .onFocusChanged { hasFocus = it.hasFocus }
             .then(if (arranging) Modifier.onPreviewKeyEvent { e ->
                 when (e.key) {
@@ -311,8 +323,7 @@ private fun Section(
                     }
                     else -> false
                 }
-            }.focusable() else Modifier)
-            .graphicsLayer { scaleX = scale; scaleY = scale },
+            }.focusable() else Modifier),
     ) {
     Column(
         Modifier
@@ -323,11 +334,12 @@ private fun Section(
         verticalArrangement = Arrangement.spacedBy(14.dp - TILE_BLEED),
     ) {
         Box(Modifier.height(28.dp), contentAlignment = Alignment.CenterStart) {
-            Text(title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = BS.TextOnLight, modifier = Modifier.padding(start = 10.dp + TILE_BLEED))
+            Text(title, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = BS.Text, modifier = Modifier.padding(start = 10.dp + TILE_BLEED))
         }
-        // Mehr Kacheln als in die Zeile passen: die Reihe des Raums scrollt waagerecht (Fokus holt die Kachel ins Bild)
+        // Mehr Kacheln als in die Zeile passen: der Raum wird mehrzeilig
         androidx.compose.runtime.CompositionLocalProvider(LocalTilesLocked provides arranging) {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = TILE_BLEED, vertical = TILE_BLEED), horizontalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
+            androidx.compose.foundation.layout.FlowRow(Modifier.padding(horizontal = TILE_BLEED, vertical = TILE_BLEED),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = tiles)
         }
     }
     if (arranging && grabbed) {
@@ -340,8 +352,8 @@ private fun Section(
 /** Pfeil am Rand des aufgenommenen Raums: zeigt, dass er sich mit links/rechts verschieben lässt. */
 @Composable
 private fun MoveArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, modifier: Modifier) {
-    Box(modifier.size(30.dp).background(BS.TextOnLight, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
-        Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(22.dp))
+    Box(modifier.size(30.dp).background(Color.White, androidx.compose.foundation.shape.CircleShape), contentAlignment = Alignment.Center) {
+        Icon(icon, contentDescription = null, tint = BS.TextOnLight, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -351,7 +363,7 @@ private fun MoveArrow(icon: androidx.compose.ui.graphics.vector.ImageVector, mod
  */
 /** Abstand zwischen den Räumen; groß genug, dass ein vergrößerter Raum nicht an den Nachbarn stößt. */
 private val TILE_BLEED = 10.dp   // Platz für die Fokus-Vergrößerung (1,08×) der Kacheln
-private val ROOM_GAP = 24.dp
+private val ROOM_GAP = 16.dp
 
 /**
  * Räume nebeneinander, bei Bedarf umbrechend (wie FlowRow). Eigenes Layout, weil FlowRow verschobene Räume nicht neu
@@ -399,6 +411,21 @@ private fun Modifier.animatePlacement(enabled: Boolean): Modifier = composed {
             }
         }
         .offset { anim.value }
+}
+
+/** Scrollt nur so weit, dass das Ziel mit [pad] Abstand zum Rand sichtbar ist; passt es nicht, an den Anfang. */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private class PaddedBringIntoView(private val pad: Float) : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val lead = offset - pad
+        val trail = offset + size + pad
+        return when {
+            lead >= 0 && trail <= containerSize -> 0f
+            size + 2 * pad > containerSize -> lead
+            lead < 0 -> lead
+            else -> trail - containerSize
+        }
+    }
 }
 
 /** Breite einer Raumfläche mit n Kacheln (Kachel 156, Abstand 10, Rand 2×14). */
@@ -454,7 +481,13 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
     }) {
         // Immer dieselbe Modifier-Kette: Wechselte sie mitten im Betrieb (Automatisch schaltet erst nach dem Messen aufs Scrollen),
         // verlor Compose den Fokus-Zustand und die nächste Pfeiltaste warf "ActiveParent must have a focusedChild".
-        Box(Modifier.verticalScroll(scrollState, enabled = scroll)) { content() }
+        // Eigene Scroll-Regel: nur so weit wie nötig und mit Abstand zum Rand. Die TV-Vorgabe hält das Ziel bei 30 % der Höhe
+        // (Seite rutscht) und setzt Kacheln bündig an den Rand (vergrößerte Kachel wird abgeschnitten).
+        val pad = with(androidx.compose.ui.platform.LocalDensity.current) { 18.dp.toPx() }
+        val spec = remember(pad) { PaddedBringIntoView(pad) }
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides spec) {
+            Box(Modifier.verticalScroll(scrollState, enabled = scroll)) { content() }
+        }
     }
 }
 

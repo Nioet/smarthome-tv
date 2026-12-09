@@ -179,6 +179,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "hue") {
             ToggleRow("Hue nutzen", modules.hue) { prefs.hueEnabled = it; app.applyModules() }
             if (modules.hue) {
+                HomeKitRow(modules.homekit, prefs.hueHomeKit, "In Apple Home zeigen") { prefs.hueHomeKit = it }
                 EditRow("IP der Bridge", hueIp) { hueIp = it }
                 ActionRow("Bridge suchen") {
                     hueMsg = "Suche …"
@@ -259,6 +260,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "tibber") {
             ToggleRow("Tibber nutzen", modules.tibber) { prefs.tibberEnabled = it; app.applyModules() }
             if (modules.tibber) {
+                HomeKitRow(modules.homekit, prefs.tibberHomeKit, "In Apple Home zeigen („Strom günstig“)") { prefs.tibberHomeKit = it }
                 EditRow("Zugangs-Token", prefs.tibberToken, secret = true) { prefs.tibberToken = it; app.tibber.applyEnabled(); app.applyModules() }
                 InfoRow("Zuhause", tibber.homeName?.let { "$it · Pulse: ${if (tibber.liveEnabled) "ja" else "nein"}" } ?: if (prefs.tibberToken.isBlank()) "Token fehlt" else "Lade …")
                 tibber.current?.let { InfoRow("Preis jetzt", "${cents(it.total)} · ${levelName(it.level)} · ${tibber.prices.size} Preise geladen") }
@@ -270,6 +272,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "anker") {
             ToggleRow("Anker nutzen", modules.anker) { prefs.ankerEnabled = it; app.applyModules() }
             if (modules.anker) {
+                HomeKitRow(modules.homekit, prefs.ankerHomeKit, "In Apple Home zeigen („Solarstrom übrig“)") { prefs.ankerHomeKit = it }
                 EditRow("E-Mail (Anker-App)", prefs.ankerEmail) { prefs.ankerEmail = it; app.anker.applyEnabled(); app.applyModules() }
                 EditRow("Passwort", prefs.ankerPassword, secret = true) { prefs.ankerPassword = it; app.anker.applyEnabled(); app.applyModules() }
                 EditRow("Land (2 Buchstaben)", prefs.ankerCountry) { prefs.ankerCountry = it; app.anker.applyEnabled() }
@@ -283,6 +286,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "homee") {
             ToggleRow("homee nutzen", modules.homee) { prefs.homeeEnabled = it; app.applyModules() }
             if (modules.homee) {
+                HomeKitRow(modules.homekit, prefs.homeeHomeKit, "In Apple Home zeigen") { prefs.homeeHomeKit = it }
                 EditRow("IP des homee", prefs.homeeHost) { prefs.homeeHost = it; app.homee.applyEnabled() }
                 EditRow("Benutzer", prefs.homeeUser) { prefs.homeeUser = it; app.homee.applyEnabled() }
                 EditRow("Passwort", prefs.homeePassword, secret = true) { prefs.homeePassword = it; app.homee.applyEnabled() }
@@ -294,17 +298,19 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "shelly") {
             ToggleRow("Shelly nutzen", modules.shelly) { prefs.shellyEnabled = it; app.applyModules() }
             if (modules.shelly) {
+                HomeKitRow(modules.homekit, prefs.shellyHomeKit, "In Apple Home zeigen") { prefs.shellyHomeKit = it }
                 EditRow("IP-Adressen (mit Komma getrennt)", prefs.shellyHosts) { prefs.shellyHosts = it; app.shelly.applyEnabled() }
                 EditRow("Passwort (falls gesetzt)", prefs.shellyPassword, secret = true) { prefs.shellyPassword = it; app.shelly.applyEnabled() }
                 InfoRow("Status", if (shelly.channels.isNotEmpty()) "Verbunden · ${shelly.channels.size} Schalter" else shelly.error ?: "Nicht verbunden")
                 Note(shelly.error?.takeIf { shelly.channels.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
-                Note("Lokal im Heimnetz, ohne Cloud. Unterstützt Shelly Plus/Pro (Gen2 und neuer) und Gen1. Die IP-Adresse im Router fest vergeben, damit sie sich nicht ändert. Hat das Gerät ein Passwort (Benutzer admin), hier eintragen; es gilt für alle Shellys. Namen kommen aus der Shelly-App.")
+                Note("Lokal im Heimnetz, ohne Cloud. Unterstützt Shelly Plus/Pro (Gen2 und neuer), Gen1 und die Firmware Shelly-HomeKit. Die IP-Adresse im Router fest vergeben, damit sie sich nicht ändert. Hat das Gerät ein Passwort (Benutzer admin), hier eintragen; es gilt für alle Shellys. Namen kommen aus der Shelly-App.")
             }
             }
 
             if (page == "meross") {
             ToggleRow("Meross nutzen", modules.meross) { prefs.merossEnabled = it; app.applyModules() }
             if (modules.meross) {
+                HomeKitRow(modules.homekit, prefs.merossHomeKit, "In Apple Home zeigen") { prefs.merossHomeKit = it }
                 EditRow("IP-Adressen (mit Komma getrennt)", prefs.merossHosts) { prefs.merossHosts = it; app.meross.applyEnabled() }
                 InfoRow("Schlüssel", if (prefs.merossKey.isBlank()) "Fehlt" else "Gespeichert")
                 EditRow("Meross-Konto: E-Mail", merossMail) { merossMail = it }
@@ -327,6 +333,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "sonoff") {
             ToggleRow("Sonoff AirGuard nutzen", modules.sonoff) { prefs.sonoffEnabled = it; app.applyModules() }
             if (modules.sonoff) {
+                HomeKitRow(modules.homekit, prefs.sonoffHomeKit, "In Apple Home zeigen") { prefs.sonoffHomeKit = it }
                 EditRow("E-Mail (eWeLink-App)", prefs.sonoffEmail) { prefs.sonoffEmail = it; app.sonoff.applyEnabled(); app.applyModules() }
                 EditRow("Passwort", prefs.sonoffPassword, secret = true) { prefs.sonoffPassword = it; app.sonoff.applyEnabled(); app.applyModules() }
                 EditRow("Ländervorwahl (z. B. +49)", prefs.sonoffCountryCode) { prefs.sonoffCountryCode = it; app.sonoff.applyEnabled() }
@@ -342,6 +349,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             if (page == "roborock") {
             ToggleRow("Roborock nutzen", modules.roborock) { prefs.roborockEnabled = it; app.applyModules() }
             if (modules.roborock) {
+                HomeKitRow(modules.homekit, prefs.roborockHomeKit, "In Apple Home zeigen („saugt“)") { prefs.roborockHomeKit = it }
                 EditRow("E-Mail (Roborock-App)", prefs.roborockEmail) { prefs.roborockEmail = it; app.roborock.applyEnabled() }
                 if (!robo.loggedIn) {
                     ActionRow(if (robo.codeSent) "Code erneut anfordern" else "Code per E-Mail anfordern", enabled = prefs.roborockEmail.isNotBlank()) { app.roborock.requestCode() }
@@ -385,14 +393,14 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         Text("${i + 1}.  $room", fontSize = 16.sp)
                         Spacer(Modifier.weight(1f))
                         val n = de.oettlin.smarthometv.deviceCount(app, room)
-                        Text(if (n == 0) "Leer" else if (n == 1) "1 Gerät" else "$n Geräte", fontSize = 15.sp)
+                        Text((if (n == 0) "Leer" else if (n == 1) "1 Gerät" else "$n Geräte") + if (room in prefs.hiddenRooms) " · ausgeblendet" else "", fontSize = 15.sp)
                     }
                 }
             }
             }
 
             if (page == "devices") {
-            Note("OK auf einem Gerät, um es einem anderen Raum zuzuordnen.")
+            Note("OK auf einem Gerät, um es einem anderen Raum zuzuordnen oder auf der Startseite auszublenden.")
             @Suppress("UNUSED_VARIABLE") val rt = roomTick
             de.oettlin.smarthometv.deviceCatalog(app).forEach { d ->
                 RowSurface({ pickRoomFor = d }) {
@@ -400,7 +408,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         Text(d.name, fontSize = 16.sp)
                         Spacer(Modifier.weight(1f))
                         val r = de.oettlin.smarthometv.roomFor(app, d)
-                        Text(if (prefs.roomOf(d.key) != null) r else "$r (Standard)", fontSize = 15.sp)
+                        Text((if (prefs.roomOf(d.key) != null) r else "$r (Standard)") + if (d.key in prefs.hiddenDevices) " · ausgeblendet" else "", fontSize = 15.sp)
                     }
                 }
             }
@@ -677,6 +685,15 @@ private fun EditRow(label: String, valueIn: String, secret: Boolean = false, mod
     }
 }
 
+/** „In Apple Home zeigen“ für einen Dienst (nur sichtbar, wenn die HomeKit-Brücke an ist). */
+@Composable
+private fun HomeKitRow(bridgeOn: Boolean, initial: Boolean, label: String, onChange: (Boolean) -> Unit) {
+    if (!bridgeOn) return
+    var on by remember { mutableStateOf(initial) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    ToggleRow(label, on) { on = it; onChange(it); BridgeService.restart(ctx) }
+}
+
 /** Raum für ein Gerät wählen: vorhandene Räume, Standard oder ein neuer Name. */
 @Composable
 private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: () -> Unit) {
@@ -689,6 +706,8 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Raum für „${d.name}“", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            var shown by remember { mutableStateOf(d.key !in app.prefs.hiddenDevices) }
+            ToggleRow("Auf der Startseite zeigen", shown) { shown = it; de.oettlin.smarthometv.setDeviceHidden(app, d.key, !it) }
             rooms.chunked(4).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     row.forEach { r -> ChipButton(r, selected = r == de.oettlin.smarthometv.roomFor(app, d)) { choose(if (r == d.defaultRoom) null else r) } }
@@ -715,11 +734,13 @@ private fun RoomEditor(app: App, room: String, onRenamed: (String) -> Unit, onDo
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text("Raum „$room“", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = BS.Text)
-            Text("Platz ${pos + 1} von ${rooms.size}", fontSize = 15.sp, color = BS.TextDim)
+            Text("Platz ${pos + 1} von ${rooms.size}" + if (room in app.prefs.hiddenRooms) " · auf der Startseite ausgeblendet" else "", fontSize = 15.sp, color = BS.TextDim)
             EditRow("Name", room) { n -> if (de.oettlin.smarthometv.renameRoom(app, room, n)) onRenamed(n.trim()) }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 ChipButton("↑ Nach oben") { de.oettlin.smarthometv.moveRoom(app, room, -1) }
                 ChipButton("↓ Nach unten") { de.oettlin.smarthometv.moveRoom(app, room, 1) }
+                val hidden = room in app.prefs.hiddenRooms
+                ChipButton(if (hidden) "Einblenden" else "Ausblenden") { de.oettlin.smarthometv.setRoomHidden(app, room, !hidden) }
                 if (count == 0) ChipButton("Löschen") { if (de.oettlin.smarthometv.deleteRoom(app, room)) onDone() }
                 ChipButton("Fertig", selected = true, onClick = onDone)
             }

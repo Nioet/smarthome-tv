@@ -112,6 +112,7 @@ class App : Application() {
         }
         BridgeService.start(this)
         watchSummary()
+        watchBridgeDevices()
     }
 
     /** Best Seat liest die Kurzübersicht: bei Änderungen (höchstens alle 2 s) die Abfrager benachrichtigen. */
@@ -123,6 +124,19 @@ class App : Application() {
                 comfee.state.map { Unit }, homeConnect.state.map { Unit },
             ).debounce(2000).collect {
                 contentResolver.notifyChange(SummaryProvider.URI, null)
+            }
+        }
+    }
+
+    /** Kommen Geräte für Apple Home hinzu oder fallen weg (z. B. Hue-Leuchten nach dem Start), die Brücke neu aufbauen. */
+    private fun watchBridgeDevices() {
+        scope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(20_000)
+                if (!prefs.homekitEnabled) continue
+                val sig = runCatching { de.oettlin.smarthometv.homekit.BridgeCatalog.build(this@App).joinToString("") { it.signature + "\n" } }.getOrNull() ?: continue
+                val running = BridgeService.current
+                if (running != null && running.signature != sig) BridgeService.restart(this@App)
             }
         }
     }

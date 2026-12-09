@@ -57,14 +57,8 @@ val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 38, konzentrisch zur Kache
 object BS {
     val Background = Color(0xFF0A0B0E)
     val BackgroundTop = Color(0xFF1B2130)
-    /** Farbverlauf aus dem Logo: Orange unten links, Pink in der Mitte, Lila oben rechts. */
-    val BackgroundBrush = Brush.linearGradient(
-        0f to Color(0xFFF0452A),
-        0.5f to Color(0xFFCB4F8C),
-        1f to Color(0xFF9D2BF0),
-        start = Offset(0f, Float.POSITIVE_INFINITY),
-        end = Offset(Float.POSITIVE_INFINITY, 0f),
-    )
+    /** Neutraler, dunkler Hintergrund wie in Apple Home auf dem Apple TV. */
+    val BackgroundBrush = Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF161618)))
     val Panel = Color(0xEB22242A)          // Best Seat PANEL
     val TileOff = Color(0x963C3E46)        // Best Seat ROW
     val TileOffFocused = Color(0xD25A5D66)
@@ -117,7 +111,7 @@ fun interTypography(): Typography {
  * Lichter sind aus schwarz und an gelb; alles andere ist ganz in der Farbe seines Zustands.
  */
 enum class Tone(val color: Color, val darkText: Boolean = false) {
-    OFF(Color.Black.copy(alpha = 0.75f)),
+    OFF(Color.White.copy(alpha = 0.14f)),
     GOOD(Color(0xFF3BA761)),          // gut, günstig, OK, fertig
     WARN(Color(0xFFD88618)),          // Achtung
     BAD(Color(0xFFD3473F)),           // schlecht, teuer, Fehler
@@ -129,7 +123,7 @@ enum class Tone(val color: Color, val darkText: Boolean = false) {
 
 /** Etwas heller für den Fokus. */
 private fun Tone.focused(): Color =
-    if (this == Tone.OFF) Color.Black.copy(alpha = 0.88f) else androidx.compose.ui.graphics.lerp(color, Color.White, 0.12f)
+    if (this == Tone.OFF) Color.White.copy(alpha = 0.28f) else androidx.compose.ui.graphics.lerp(color, Color.White, 0.12f)
 
 /** Raumfläche: 80 % Weiß, darauf dunkle Überschrift. */
 val ROOM_BG = Color.White.copy(alpha = 0.80f)

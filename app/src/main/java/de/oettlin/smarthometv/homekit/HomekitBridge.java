@@ -17,6 +17,10 @@ import io.github.hapjava.server.HomekitAccessoryCategories;
 import io.github.hapjava.server.impl.HomekitRoot;
 import io.github.hapjava.server.impl.HomekitServer;
 import kotlin.Unit;
+import java.util.List;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /**
  * HomeKit-Brücke: macht den Comfee-Luftentfeuchter in Apple Home sichtbar.
@@ -32,9 +36,12 @@ public final class HomekitBridge {
     private CoffeeAccessories coffee;
     /** Name des Kaffeevollautomaten, mit dem die Brücke zuletzt gestartet wurde (null = ohne). */
     public volatile String coffeeName;
+    /** Zusammenstellung der weiteren Geräte (Hue, homee …), mit der die Brücke läuft. */
+    public volatile String signature = "";
+    private ScheduledExecutorService poller;
 
     public synchronized void start(SharedPreferences prefs, ComfeeController comfee, HomeConnectController hc,
-                                   boolean withComfee, boolean withCoffee) throws IOException {
+                                   boolean withComfee, boolean withCoffee, List<Bridged> extra) throws IOException {
         stop();
         InetAddress address = localIPv4();
         if (address == null) throw new IOException("Keine Netzwerkverbindung");
@@ -71,9 +78,18 @@ public final class HomekitBridge {
             coffee.start(App.Companion.getInstance().getScope());
             coffeeName = name;
         }
+        // Weitere Geräte aus den Diensten (Hue, homee, Shelly …)
+        StringBuilder sig = new StringBuilder();
+        for (Bridged b : extra) { root.addAccessory(b); sig.append(b.getSignature()).append('\n'); }
+        signature = sig.toString();
+        if (!extra.isEmpty()) {
+            poller = Executors.newSingleThreadScheduledExecutor();
+            poller.scheduleWithFixedDelay(() -> { for (Bridged b : extra) b.poll(); }, 2, 2, TimeUnit.SECONDS);
+        }
         // Jede Geräte-Zusammenstellung hat eine eigene Konfigurationsnummer, damit Apple Home Änderungen übernimmt
-        // (Luftentfeuchter = 1, beide = 2, nur Kaffee = 3).
-        root.setConfigurationIndex(withComfee && coffeeName != null ? 2 : coffeeName != null ? 3 : 1);
+        // (Luftentfeuchter = 1, beide = 2, nur Kaffee = 3; mit weiteren Geräten aus deren Liste abgeleitet).
+        int base = withComfee && coffeeName != null ? 2 : coffeeName != null ? 3 : 1;
+        root.setConfigurationIndex(extra.isEmpty() ? base : 10 + Math.floorMod((signature + base).hashCode(), 60000));
 
         root.start();
         Log.i(TAG, "HomeKit-Brücke läuft auf " + address.getHostAddress() + ":" + PORT);
@@ -81,6 +97,7 @@ public final class HomekitBridge {
 
     public synchronized void stop() {
         if (coffee != null) { coffee.stop(); coffee = null; }
+        if (poller != null) { poller.shutdownNow(); poller = null; }
         try {
             if (root != null) root.stop();
         } catch (Exception e) {

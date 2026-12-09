@@ -72,6 +72,7 @@ fun renameRoom(app: App, old: String, name: String): Boolean {
     val order = orderedRooms(app)
     deviceCatalog(app).filter { roomFor(app, it) == old }.forEach { app.prefs.setRoom(it.key, n) }
     app.prefs.customRooms = app.prefs.customRooms.map { if (it == old) n else it }.distinct()
+    if (old in app.prefs.hiddenRooms) app.prefs.hiddenRooms = app.prefs.hiddenRooms - old + n
     app.prefs.roomOrder = order.map { if (it == old) n else it }.distinct()
     changed(app)
     return true
@@ -85,6 +86,16 @@ fun moveRoom(app: App, room: String, delta: Int) {
     if (i < 0 || j !in list.indices) return
     list[i] = list[j].also { list[j] = list[i] }
     app.prefs.roomOrder = list
+    changed(app)
+}
+
+/** Raum oder Gerät auf der Startseite aus- oder einblenden. */
+fun setRoomHidden(app: App, room: String, hidden: Boolean) {
+    app.prefs.hiddenRooms = if (hidden) app.prefs.hiddenRooms + room else app.prefs.hiddenRooms - room
+    changed(app)
+}
+fun setDeviceHidden(app: App, key: String, hidden: Boolean) {
+    app.prefs.hiddenDevices = if (hidden) app.prefs.hiddenDevices + key else app.prefs.hiddenDevices - key
     changed(app)
 }
 
