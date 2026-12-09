@@ -122,6 +122,11 @@ class Prefs(context: Context) {
         get() = (raw.getString("room_order", "") ?: "").split('\n').filter { it.isNotBlank() }
         set(v) = raw.edit().putString("room_order", v.joinToString("\n")).apply()
 
+    /** Vom Nutzer angelegte Räume, auch solange sie noch leer sind (sonst gäbe es sie erst mit dem ersten Gerät). */
+    var customRooms: List<String>
+        get() = (raw.getString("custom_rooms", "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(v) = raw.edit().putString("custom_rooms", v.joinToString("\n")).apply()
+
     // homee (Würfel im Heimnetz)
     var homeeEnabled: Boolean
         get() = raw.getBoolean("homee_enabled", false)

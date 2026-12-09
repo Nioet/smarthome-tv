@@ -28,6 +28,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.DisposableEffect
 import de.oettlin.smarthometv.service.BackgroundAccess
@@ -88,6 +89,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     var pickRoomFor by remember { mutableStateOf<de.oettlin.smarthometv.DeviceRef?>(null) }
+    var editRoom by remember { mutableStateOf<String?>(null) }
+    var roomMsg by remember { mutableStateOf("") }
     var roboCode by remember { mutableStateOf("") }
 
     var ip by remember { mutableStateOf(prefs.comfeeIp) }
@@ -165,7 +168,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", Modifier.focusRequester(rowFocus("homekit"))) { lastPage = "homekit"; page = "homekit" }
                 Header("Allgemein")
                 PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe", Modifier.focusRequester(rowFocus("display"))) { lastPage = "display"; page = "display" }
-                PageRow("Räume", "", Modifier.focusRequester(rowFocus("rooms"))) { lastPage = "rooms"; page = "rooms" }
+                PageRow("Räume", "${de.oettlin.smarthometv.orderedRooms(app).size}", Modifier.focusRequester(rowFocus("rooms"))) { lastPage = "rooms"; page = "rooms" }
+                PageRow("Geräte", "", Modifier.focusRequester(rowFocus("devices"))) { lastPage = "devices"; page = "devices" }
                 PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus", Modifier.focusRequester(rowFocus("pin"))) { lastPage = "pin"; page = "pin" }
                 PageRow("Backup", "", Modifier.focusRequester(rowFocus("backup"))) { lastPage = "backup"; page = "backup" }
                 PageRow("Hintergrund", "", Modifier.focusRequester(rowFocus("background"))) { lastPage = "background"; page = "background" }
@@ -366,6 +370,28 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             }
 
             if (page == "rooms") {
+            Note("OK auf einem Raum zum Umbenennen, Verschieben oder Löschen. Die Reihenfolge gilt auch auf der Startseite.")
+            @Suppress("UNUSED_VARIABLE") val rt0 = roomTick
+            key(roomTick) {
+                EditRow("Neuer Raum", "") { name ->
+                    roomMsg = if (name.isNotBlank() && !de.oettlin.smarthometv.addRoom(app, name)) "„${name.trim()}“ gibt es schon" else ""
+                }
+            }
+            if (roomMsg.isNotEmpty()) Note(roomMsg)
+            val allRooms = de.oettlin.smarthometv.orderedRooms(app)
+            allRooms.forEachIndexed { i, room ->
+                RowSurface({ editRoom = room }) {
+                    Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("${i + 1}.  $room", fontSize = 16.sp)
+                        Spacer(Modifier.weight(1f))
+                        val n = de.oettlin.smarthometv.deviceCount(app, room)
+                        Text(if (n == 0) "Leer" else if (n == 1) "1 Gerät" else "$n Geräte", fontSize = 15.sp)
+                    }
+                }
+            }
+            }
+
+            if (page == "devices") {
             Note("OK auf einem Gerät, um es einem anderen Raum zuzuordnen.")
             @Suppress("UNUSED_VARIABLE") val rt = roomTick
             de.oettlin.smarthometv.deviceCatalog(app).forEach { d ->
@@ -463,6 +489,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
             Spacer(Modifier.height(20.dp))
         }
         pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
+        editRoom?.let { r -> RoomEditor(app, r, { editRoom = it }) { editRoom = null } }
         when (pinFlow) {
             "old-change", "old-remove" -> PinDialog("Aktueller PIN", "Zur Bestätigung", { pinFlow = "" }, autoLen = PinLock.length(prefs), focusOkAtMin = PinLock.length(prefs) == null) { pin ->
                 if (PinLock.verify(prefs, pin)) {
@@ -653,7 +680,7 @@ private fun EditRow(label: String, valueIn: String, secret: Boolean = false, mod
 /** Raum für ein Gerät wählen: vorhandene Räume, Standard oder ein neuer Name. */
 @Composable
 private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: () -> Unit) {
-    val rooms = de.oettlin.smarthometv.deviceCatalog(app).map { de.oettlin.smarthometv.roomFor(app, it) }.distinct()
+    val rooms = de.oettlin.smarthometv.orderedRooms(app)
     var newRoom by remember { mutableStateOf("") }
     fun choose(r: String?) { app.prefs.setRoom(d.key, r); app.roomChanges.value++; onDone() }
     androidx.compose.ui.window.Dialog(onDismissRequest = onDone, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
@@ -674,9 +701,36 @@ private fun RoomPicker(app: App, d: de.oettlin.smarthometv.DeviceRef, onDone: ()
     }
 }
 
+/** Raum bearbeiten: umbenennen, in der Reihenfolge verschieben, löschen (nur wenn leer). Bleibt offen, damit man mehrmals verschieben kann. */
+@Composable
+private fun RoomEditor(app: App, room: String, onRenamed: (String) -> Unit, onDone: () -> Unit) {
+    val tick by app.roomChanges.collectAsStateWithLifecycle()
+    @Suppress("UNUSED_VARIABLE") val rt = tick
+    val rooms = de.oettlin.smarthometv.orderedRooms(app)
+    val pos = rooms.indexOf(room)
+    val count = de.oettlin.smarthometv.deviceCount(app, room)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDone, properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(
+            Modifier.width(720.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(28.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("Raum „$room“", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text("Platz ${pos + 1} von ${rooms.size}", fontSize = 15.sp, color = BS.TextDim)
+            EditRow("Name", room) { n -> if (de.oettlin.smarthometv.renameRoom(app, room, n)) onRenamed(n.trim()) }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                ChipButton("↑ Nach oben") { de.oettlin.smarthometv.moveRoom(app, room, -1) }
+                ChipButton("↓ Nach unten") { de.oettlin.smarthometv.moveRoom(app, room, 1) }
+                if (count == 0) ChipButton("Löschen") { if (de.oettlin.smarthometv.deleteRoom(app, room)) onDone() }
+                ChipButton("Fertig", selected = true, onClick = onDone)
+            }
+            if (count > 0) Text("Löschen geht erst, wenn der Raum leer ist (Geräte unter „Geräte“ verschieben).", fontSize = 14.sp, color = BS.TextDim)
+        }
+    }
+}
+
 private fun pageTitle(page: String) = when (page) {
     "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
-    "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "pin" -> "Sicherheit"
+    "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "devices" -> "Geräte"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
 
