@@ -128,7 +128,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     // Räume anordnen: "arranging" zeigt die Raumnamen als Griffe, "grabbed" ist der gerade aufgenommene Raum
     var arranging by remember { mutableStateOf(false) }
     var grabbed by remember { mutableStateOf<String?>(null) }
-    var roomOrder by remember { mutableStateOf(app.prefs.roomOrder) }
+    var roomOrder by remember(roomTick) { mutableStateOf(app.prefs.roomOrder) } // neu lesen, wenn die Einstellungen Räume ändern
     androidx.activity.compose.BackHandler(enabled = arranging) { if (grabbed != null) grabbed = null else arranging = false }
     val firstTile = remember { FocusRequester() }
     val gear = remember { FocusRequester() }
