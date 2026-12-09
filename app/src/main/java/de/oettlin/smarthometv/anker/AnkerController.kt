@@ -81,7 +81,7 @@ class AnkerController(private val prefs: Prefs, private val scope: CoroutineScop
                 try {
                     refresh()
                     backoff = 60_000L
-                    delay(120_000L)
+                    delay(30_000L) // alle 30 s (vorher 2 min)
                     continue
                 } catch (e: Exception) {
                     Log.w(TAG, "Anker", e)

@@ -120,7 +120,7 @@ class RoborockController(private val prefs: Prefs, private val scope: CoroutineS
         job = scope.launch {
             var backoff = 60_000L
             while (isActive) {
-                try { refresh(); backoff = 60_000L; delay(20 * 60_000L); continue }
+                try { refresh(); backoff = 60_000L; delay(60_000L); continue } // jede Minute (vorher 20 min)
                 catch (e: Exception) { Log.w(TAG, "Roborock", e); update { it.copy(error = e.message) } }
                 delay(backoff); backoff = (backoff * 2).coerceAtMost(60 * 60_000L)
             }

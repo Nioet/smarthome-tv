@@ -10,6 +10,7 @@ import io.github.hapjava.accessories.HomekitAccessory
 import io.github.hapjava.accessories.HumiditySensorAccessory
 import io.github.hapjava.accessories.LeakSensorAccessory
 import io.github.hapjava.accessories.LightbulbAccessory
+import io.github.hapjava.accessories.LightSensorAccessory
 import io.github.hapjava.accessories.MotionSensorAccessory
 import io.github.hapjava.accessories.OccupancySensorAccessory
 import io.github.hapjava.accessories.OutletAccessory
@@ -126,6 +127,28 @@ class BTemperature(key: String, label: String, maker: String, val value: () -> D
     override fun snapshot() = value()
 }
 
+/**
+ * Zahlenwert ohne passenden HomeKit-Typ (Leistung in W, Energie in kWh): als Lichtsensor, die Home-App zeigt die Zahl
+ * mit „lx“. Negative Werte gibt es dort nicht, daher getrennte Sensoren für Bezug und Einspeisung.
+ */
+class BNumber(key: String, label: String, maker: String, val value: () -> Double) : Bridged(key, label, maker), LightSensorAccessory {
+    override fun getCurrentAmbientLightLevel() = done(value().coerceIn(0.0001, 100000.0))
+    override fun subscribeCurrentAmbientLightLevel(cb: HomekitCharacteristicChangeCallback) = sub("n", cb)
+    override fun unsubscribeCurrentAmbientLightLevel() = unsub("n")
+    override fun snapshot() = value()
+}
+
+/** Zahl mit Komma und Vorzeichen (Strompreis in ct, Kosten in €): als Temperatursensor, die Home-App zeigt „°“. */
+class BDecimal(key: String, label: String, maker: String, val value: () -> Double) : Bridged(key, label, maker), TemperatureSensorAccessory {
+    override fun getCurrentTemperature() = done(value().coerceIn(-100.0, 1000.0))
+    override fun getMinCurrentTemperature() = -100.0
+    override fun getMaxCurrentTemperature() = 1000.0
+    override fun getMinStepCurrentTemperature() = 0.1
+    override fun subscribeCurrentTemperature(cb: HomekitCharacteristicChangeCallback) = sub("d", cb)
+    override fun unsubscribeCurrentTemperature() = unsub("d")
+    override fun snapshot() = value()
+}
+
 class BHumidity(key: String, label: String, maker: String, val value: () -> Double) : Bridged(key, label, maker), HumiditySensorAccessory {
     override fun getCurrentRelativeHumidity() = done(value().coerceIn(0.0, 100.0))
     override fun subscribeCurrentRelativeHumidity(cb: HomekitCharacteristicChangeCallback) = sub("h", cb)
@@ -233,19 +256,44 @@ object BridgeCatalog {
             if (a.humidity != null) out += BHumidity("sonoff:$aid:h", "${a.name} Luftfeuchtigkeit", "Sonoff") { dev()?.humidity ?: 0.0 }
         }
 
+        // Roborock: alles, was die Kachel zeigt – saugt, an der Station, Störung, Akku
         if (m.roborock && p.roborockHomeKit) app.roborock.state.value.devices.forEach { d ->
             val duid = d.duid
-            out += BOccupancy("roborock:$duid", "${d.name} saugt", "Roborock") {
-                app.roborock.state.value.devices.firstOrNull { it.duid == duid }?.state in CLEANING_STATES
+            fun dev() = app.roborock.state.value.devices.firstOrNull { it.duid == duid }
+            out += BOccupancy("roborock:$duid", "${d.name} saugt", "Roborock") { dev()?.state in CLEANING_STATES }
+            out += BOccupancy("roborock:$duid:dock", "${d.name} an der Station", "Roborock") { dev()?.state in DOCKED_STATES }
+            out += BOccupancy("roborock:$duid:err", "${d.name} Störung", "Roborock") { dev()?.let { it.state == 12 || (it.error ?: 0) > 0 } == true }
+            out += BHumidity("roborock:$duid:bat", "${d.name} Akku", "Roborock") { (dev()?.battery ?: 0).toDouble() }
+        }
+
+        // Tibber: Preis (ct), günstig/teuer, mit Pulse Verbrauch/Einspeisung jetzt und heute
+        if (m.tibber && p.tibberHomeKit) {
+            fun t() = app.tibber.state.value
+            out += BDecimal("tibber:price", "Strompreis ct", "Tibber") { (t().current?.total ?: 0.0) * 100 }
+            out += BOccupancy("tibber", "Strom günstig", "Tibber") { t().current?.level in setOf("CHEAP", "VERY_CHEAP") }
+            out += BOccupancy("tibber:expensive", "Strom teuer", "Tibber") { t().current?.level in setOf("EXPENSIVE", "VERY_EXPENSIVE") }
+            if (t().liveEnabled) {
+                out += BNumber("tibber:power", "Verbrauch jetzt W", "Tibber") { t().power ?: 0.0 }
+                out += BNumber("tibber:prod", "Einspeisung jetzt W", "Tibber") { t().powerProduction ?: 0.0 }
+                out += BNumber("tibber:today", "Verbrauch heute kWh", "Tibber") { t().consumptionToday ?: 0.0 }
+                out += BDecimal("tibber:cost", "Kosten heute €", "Tibber") { t().costToday ?: 0.0 }
             }
         }
 
-        if (m.tibber && p.tibberHomeKit) out += BOccupancy("tibber", "Strom günstig", "Tibber") {
-            app.tibber.state.value.current?.level in setOf("CHEAP", "VERY_CHEAP")
-        }
-
-        if (m.anker && p.ankerHomeKit) out += BOccupancy("anker", "Solarstrom übrig", "Anker SOLIX") {
-            (app.anker.state.value.gridPower ?: 0.0) < -5
+        // Anker: Solar, Akku (Stand, Laden, Entladen), Ausgang, Haus, Netz
+        if (m.anker && p.ankerHomeKit) {
+            fun a() = app.anker.state.value
+            out += BNumber("anker:solar", "Solar W", "Anker SOLIX") { a().solarPower ?: 0.0 }
+            out += BHumidity("anker:soc", "Akku", "Anker SOLIX") { a().batterySoc ?: 0.0 }
+            out += BNumber("anker:charge", "Akku lädt W", "Anker SOLIX") { a().batteryCharge ?: 0.0 }
+            out += BNumber("anker:discharge", "Akku entlädt W", "Anker SOLIX") { a().batteryDischarge ?: 0.0 }
+            out += BNumber("anker:output", "Ausgang W", "Anker SOLIX") { a().outputPower ?: 0.0 }
+            if (a().homeLoad != null) out += BNumber("anker:home", "Haus W", "Anker SOLIX") { a().homeLoad ?: 0.0 }
+            if (a().gridPower != null) {
+                out += BNumber("anker:grid", "Netzbezug W", "Anker SOLIX") { (a().gridPower ?: 0.0).coerceAtLeast(0.0) }
+                out += BNumber("anker:feed", "Einspeisung W", "Anker SOLIX") { (-(a().gridPower ?: 0.0)).coerceAtLeast(0.0) }
+            }
+            out += BOccupancy("anker", "Solarstrom übrig", "Anker SOLIX") { (a().gridPower ?: 0.0) < -5 }
         }
 
         // Feste, eindeutige HomeKit-IDs aus dem Geräteschlüssel (1–9 gehören Brücke, Luftentfeuchter und Kaffee)
@@ -260,6 +308,8 @@ object BridgeCatalog {
 
     /** Roborock: saugt, Teilreinigung, Zonen, Räume, manuell, fährt zum Ziel. */
     private val CLEANING_STATES = setOf(5, 7, 11, 16, 17, 18)
+    /** Roborock: lädt, voll geladen. */
+    private val DOCKED_STATES = setOf(8, 100)
 
     private fun airQuality(pm25: Double?, co2: Double?): AirQualityEnum {
         if (pm25 == null && co2 == null) return AirQualityEnum.UNKNOWN

@@ -37,6 +37,7 @@ data class TibberState(
     val liveEnabled: Boolean = false,              // Pulse vorhanden
     val power: Double? = null,                     // aktueller Bezug in W (Pulse)
     val powerProduction: Double? = null,           // aktuelle Einspeisung in W
+    val checked: Long = 0,                         // zuletzt geprüft (lässt Anzeige und HomeKit den aktuellen Preis neu lesen)
     val consumptionToday: Double? = null,          // kWh seit Mitternacht
     val costToday: Double? = null,
     val error: String? = null,
@@ -92,7 +93,10 @@ class TibberController(private val prefs: Prefs, private val scope: CoroutineSco
                     if (_state.value.liveEnabled) openLive()
                     // Preise: stündlich prüfen, ob morgen schon da ist; sonst reicht der Zwischenspeicher
                     while (isActive) {
-                        delay(60 * 60_000L + Random.nextLong(0, 10 * 60_000L))
+                        // Zur nächsten Viertelstunde aufwachen (dann wechselt der Preis) und die Anzeige auffrischen
+                        val q = 15 * 60_000L
+                        delay(q - System.currentTimeMillis() % q + 3_000L)
+                        _state.value = _state.value.copy(checked = System.currentTimeMillis())
                         val haveTomorrow = _state.value.prices.any { it.isTomorrow }
                         val past = _state.value.prices.lastOrNull()?.startsAt?.isBefore(OffsetDateTime.now()) != false
                         val localHour = _state.value.prices.firstOrNull()?.let { OffsetDateTime.now(it.startsAt.offset).hour } ?: 0
