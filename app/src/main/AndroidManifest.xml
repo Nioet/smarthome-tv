@@ -18,6 +18,11 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
+    <!-- Design von Best Seat lesen (ThemeProvider) -->
+    <queries>
+        <provider android:authorities="tv.bestseat.launcher.theme" />
+    </queries>
+
     <application
         android:name=".App"
         android:allowBackup="false"

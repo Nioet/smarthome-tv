@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Design von Best Seat übernehmen (hell/dunkel, Glass): bei jedem Öffnen neu, falls es dort geändert wurde
+        BestSeatLook.apply(this)
         val app = application as App
         if (BackgroundAccess.isAllowed(this)) showBgPrompt.value = false
         else if (!app.prefs.backgroundPromptDismissed) showBgPrompt.value = true

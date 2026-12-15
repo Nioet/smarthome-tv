@@ -141,7 +141,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(BS.BackgroundBrush),
+            .bestSeatBackground(),
     ) {
         val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, sonoff.devices.size, roomTick)
         // Erst zeigen, wenn alle eingeschalteten Dienste ihre ersten Daten haben (höchstens 4 s): sonst ordnet sich die Seite beim Öffnen mehrfach neu
@@ -270,8 +270,8 @@ private fun RoundIconButton(icon: ImageVector, modifier: Modifier, description: 
         modifier = modifier.size(42.dp),
         shape = ClickableSurfaceDefaults.shape(CircleShape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = Color.White.copy(alpha = 0.10f),
-            focusedContainerColor = Color.White,
+            containerColor = BS.TileOff,
+            focusedContainerColor = BS.TileOn,
             contentColor = BS.TextDim,
             focusedContentColor = BS.TextOnLight,
         ),
@@ -303,9 +303,9 @@ private fun Section(
     LaunchedEffect(hasFocus) { if (hasFocus) runCatching { bring.bringIntoView() } }
     val bg by androidx.compose.animation.animateColorAsState(
         when {
-            arranging && grabbed -> Color.White.copy(alpha = 0.30f)
-            arranging && hasFocus -> Color.White.copy(alpha = 0.18f)
-            arranging -> Color.White.copy(alpha = 0.06f)
+            arranging && grabbed -> (if (BS.light) Color.Black else Color.White).copy(alpha = 0.30f)
+            arranging && hasFocus -> (if (BS.light) Color.Black else Color.White).copy(alpha = 0.18f)
+            arranging -> (if (BS.light) Color.Black else Color.White).copy(alpha = 0.06f)
             else -> Color.Transparent
         }, label = "roomBg")
     Box(

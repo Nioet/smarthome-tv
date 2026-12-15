@@ -14,12 +14,15 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -53,28 +56,85 @@ val LocalTilesLocked = androidx.compose.runtime.compositionLocalOf { false }
 val PANEL_PADDING = 14.dp
 val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 38, konzentrisch zur Kachel
 
-/** Farben wie Best Seat (dunkles Design), Aufbau wie Apple Home. */
+/**
+ * Farben wie Best Seat (Ui.setLight dort). Hell/dunkel und Glass liest [BestSeatLook] aus Best Seat;
+ * die Werte sind Compose-State, die Oberfläche folgt also sofort.
+ */
 object BS {
-    val Background = Color(0xFF0A0B0E)
-    val BackgroundTop = Color(0xFF1B2130)
-    /** Neutraler, dunkler Hintergrund wie in Apple Home auf dem Apple TV. */
-    val BackgroundBrush = Brush.verticalGradient(listOf(Color(0xFF2C2C30), Color(0xFF161618)))
-    val Panel = Color(0xEB22242A)          // Best Seat PANEL
-    val TileOff = Color(0x963C3E46)        // Best Seat ROW
-    val TileOffFocused = Color(0xD25A5D66)
-    val TileOn = Color(0xFFECEEF2)         // Best Seat ROW_FOCUSED
-    val TileOnFocused = Color.White
-    val Text = Color.White
-    val TextDim = Color(0xFFA0A4AC)        // Best Seat TEXT_DIM
+    var light by mutableStateOf(false)
+    var glass by mutableStateOf(false)
+    /** Regler „Glass opacity“ von Best Seat, 0..100 (Standard 40). */
+    var opacity by mutableStateOf(40)
+
+    val Background get() = if (light) Color(0xFFE2E4E9) else Color(0xFF0A0B0E)
+    val BackgroundTop get() = Background
+    val BackgroundBrush: Brush get() = androidx.compose.ui.graphics.SolidColor(Background)
+    val Panel get() = if (light) Color(0xF0F6F7FA) else Color(0xEB22242A)
+    /** Kachel und Zeile (Best Seat ROW); bei Glass durchsichtiger bzw. deckender nach dem Regler. */
+    val TileOff: Color get() {
+        if (!glass) return if (light) Color(0xC8D6D9E0) else Color(0x963C3E46)
+        val v = opacity.coerceIn(0, 100)
+        val f = if (v <= 40) 0.6f + 0.4f * v / 40 else 1f + 1.5f * (v - 40) / 60f
+        return if (light) Color.White.copy(alpha = (88 * f).coerceAtMost(245f) / 255f)
+        else {
+            val lift = (if (v <= 40) 45f * (40 - v) / 40 else 95f * (v - 40) / 60f) / 255f
+            Color(lift, lift, lift, (110 * f).coerceAtMost(212f) / 255f)
+        }
+    }
+    val TileOffFocused get() = TileOn
+    val TileOn get() = if (light) Color.White else Color(0xFFECEEF2)   // Best Seat ROW_FOCUSED
+    val TileOnFocused get() = TileOn
+    val Text get() = if (light) Color(0xFF16181C) else Color.White
+    val TextDim get() = if (light) Color(0xFF60646E) else Color(0xFFA0A4AC)
     val TextOnLight = Color(0xFF101216)    // Best Seat TEXT_ON_FOCUS
-    val TextDimOnLight = Color(0xFF50545C) // Best Seat TEXT_DIM_FOCUSED
-    val Button = Color(0xFF2C2C2E)         // Best Seat BUTTON
+    val TextDimOnLight get() = if (light) Color(0xFF60646E) else Color(0xFF50545C)
+    val Button get() = if (light) Color(0xFFE5E5EA) else Color(0xFF2C2C2E)
     val Accent = Color(0xFF4A90FF)         // Best Seat ACCENT
     val Warn = Color(0xFFFF6B5E)
     val Lamp = Color(0xFFFFB524)
     val Fan = Color(0xFF34C3D9)
     val Water = Color(0xFF4A90FF)
     val Warm = Color(0xFFFF8A3D)
+
+    /** Radius der Gerätekacheln: Best Seat 12 dp, mit Glass runder. */
+    val tileRadius get() = if (glass) 24.dp else 12.dp
+    /** Radius der Zeilen in Listen: Best Seat 9 dp, mit Glass als Pille. */
+    val rowRadius get() = if (glass) 26.dp else 9.dp
+    /** Lichtkante bei Glass: oben hell, unten schwach (wie Glass.edge in Best Seat). */
+    val glassEdge: BorderStroke? get() = if (!glass) null else BorderStroke(1.dp, Brush.verticalGradient(
+        listOf(Color.White.copy(alpha = if (light) 0.55f else 0.30f), Color.White.copy(alpha = 0.04f), Color.White.copy(alpha = if (light) 0.25f else 0.10f))))
+}
+
+/**
+ * Hintergrund wie ein unscharfes Bild hinter dem Glas von Best Seat: dunkle Grundfläche mit weichen Farbflächen
+ * (blau oben links, violett rechts, warm unten). Hell: dieselben Farben als Pastell.
+ */
+fun Modifier.bestSeatBackground(): Modifier = this.drawBehind {
+    drawRect(BS.Background)
+    val a = if (BS.light) 0.30f else 0.55f
+    val r = maxOf(size.width, size.height)
+    fun glow(c: Color, x: Float, y: Float, radius: Float) = drawRect(
+        Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent),
+            center = Offset(size.width * x, size.height * y), radius = r * radius))
+    glow(Color(0xFF2A5BD7), 0.12f, 0.10f, 0.55f)   // blau
+    glow(Color(0xFF8A3FD1), 0.92f, 0.35f, 0.50f)   // violett
+    glow(Color(0xFFD9643A), 0.45f, 1.05f, 0.55f)   // warm
+    glow(Color(0xFF1E9C9A), 0.95f, 1.00f, 0.35f)   // türkis
+}
+
+/** Liest das Design von Best Seat (content://tv.bestseat.launcher.theme: light, glass, opacity). */
+object BestSeatLook {
+    fun apply(ctx: android.content.Context) {
+        runCatching {
+            ctx.contentResolver.query(android.net.Uri.parse("content://tv.bestseat.launcher.theme"), null, null, null, null)?.use { c ->
+                if (c.moveToFirst()) {
+                    BS.light = c.getInt(c.getColumnIndexOrThrow("light")) == 1
+                    BS.glass = c.getInt(c.getColumnIndexOrThrow("glass")) == 1
+                    BS.opacity = c.getInt(c.getColumnIndexOrThrow("opacity"))
+                }
+            }
+        }
+    }
 }
 
 /** Inter, die Standardschrift von Best Seat (variable Schrift, Gewicht über die Achse "wght"). */
@@ -111,7 +171,7 @@ fun interTypography(): Typography {
  * Lichter sind aus schwarz und an gelb; alles andere ist ganz in der Farbe seines Zustands.
  */
 enum class Tone(val color: Color, val darkText: Boolean = false) {
-    OFF(Color.White.copy(alpha = 0.14f)),
+    OFF(Color(0x24FFFFFF)),
     GOOD(Color(0xFF3BA761)),          // gut, günstig, OK, fertig
     WARN(Color(0xFFD88618)),          // Achtung
     BAD(Color(0xFFD3473F)),           // schlecht, teuer, Fehler
@@ -120,10 +180,6 @@ enum class Tone(val color: Color, val darkText: Boolean = false) {
     AIR(Color(0xFF40A1C5)),           // Luft, Wasser an
     COFFEE(Color(0xFF9C6B3E)),        // Kaffee an
 }
-
-/** Etwas heller für den Fokus. */
-private fun Tone.focused(): Color =
-    if (this == Tone.OFF) Color.White.copy(alpha = 0.28f) else androidx.compose.ui.graphics.lerp(color, Color.White, 0.12f)
 
 /** Raumfläche: 80 % Weiß, darauf dunkle Überschrift. */
 val ROOM_BG = Color.White.copy(alpha = 0.80f)
@@ -152,37 +208,58 @@ fun AccessoryTile(
         on -> Tone.ACTIVE
         else -> Tone.OFF
     }
-    // Konzentrisch wie bei Apple: Kachelradius = Symbolkreis-Radius (14) + Abstand (10)
-    val shape = RoundedCornerShape(TILE_RADIUS)
+    // Wie die Kacheln im Kontrollzentrum von Best Seat: grau (bzw. Glas), im Fokus weiß mit dunkler Schrift.
+    // Der Zustand steckt im farbigen Symbolkreis.
+    val shape = RoundedCornerShape(BS.tileRadius)
     // Nach langem OK schickt das System beim Loslassen noch einen Klick: den schlucken,
     // sonst schaltet z. B. die Kaffeemaschine ein, obwohl man nur ins Menü wollte.
     var longPressed by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val locked = LocalTilesLocked.current
     Surface(
         onClick = { if (longPressed) longPressed = false else onClick() },
         onLongClick = onLongClick?.let { lc -> { longPressed = true; lc() } },
-        modifier = modifier.focusProperties { canFocus = !locked }.size(width = 156.dp, height = 96.dp),
+        modifier = modifier.focusProperties { canFocus = !locked }
+            .onFocusChanged { focused = it.isFocused }
+            .size(width = 156.dp, height = 96.dp),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = t.color,
-            focusedContainerColor = t.focused(),
-            pressedContainerColor = t.color,
+            // Ganz in der Farbe des Zustands; aus = Fläche wie in Best Seat, im Fokus weiß
+            containerColor = if (t == Tone.OFF) BS.TileOff else t.color,
+            focusedContainerColor = if (t == Tone.OFF) BS.TileOn else androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f),
+            pressedContainerColor = if (t == Tone.OFF) BS.TileOn else t.color,
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
+        border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = Border.None) }
+            ?: ClickableSurfaceDefaults.border(),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
-        val fg = if (t.darkText) Color(0xFF3D2E00) else Color.White
+        val off = t == Tone.OFF
+        val fg = when {
+            off && focused -> BS.TextOnLight
+            off -> BS.Text
+            t.darkText -> Color(0xFF3D2E00)
+            else -> Color.White
+        }
         Column(Modifier.padding(TILE_PADDING)) {
             Box(
                 Modifier
                     .size(ICON_CIRCLE)
-                    .background(if (t.darkText) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f), CircleShape),
+                    .background(
+                        when {
+                            off && (focused || BS.light) -> Color.Black.copy(alpha = 0.08f)
+                            t.darkText -> Color.Black.copy(alpha = 0.12f)
+                            else -> Color.White.copy(alpha = 0.22f)
+                        },
+                        CircleShape,
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.weight(1f))
             Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
-            Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg.copy(alpha = 0.85f))
+            Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = if (off) (if (focused) BS.TextDimOnLight else BS.TextDim) else fg.copy(alpha = 0.85f))
         }
     }
 }
@@ -190,16 +267,17 @@ fun AccessoryTile(
 /** Kleine Statuspille unter der Überschrift, ganz in der Farbe ihres Zustands. */
 @Composable
 fun SummaryPill(icon: ImageVector, tone: Tone, text: String) {
-    val fg = if (tone.darkText) Color(0xFF3D2E00) else Color.White
+    // Wie die Pille neben der Uhr in Best Seat: neutrale Fläche, nur das Symbol zeigt den Zustand
     androidx.compose.foundation.layout.Row(
         Modifier
-            .background(tone.color, RoundedCornerShape(50))
+            .background(BS.TileOff, RoundedCornerShape(50))
+            .then(BS.glassEdge?.let { Modifier.border(it, RoundedCornerShape(50)) } ?: Modifier)
             .padding(horizontal = 14.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(16.dp))
-        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = fg)
+        Icon(icon, contentDescription = null, tint = if (tone == Tone.OFF) BS.Text else tone.color, modifier = Modifier.size(16.dp))
+        Text(text, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = BS.Text)
     }
 }
 

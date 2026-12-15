@@ -34,9 +34,32 @@ import androidx.compose.runtime.DisposableEffect
 import de.oettlin.smarthometv.service.BackgroundAccess
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Autorenew
+import androidx.compose.material.icons.rounded.Backup
+import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.LocalCafe
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MeetingRoom
+import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material.icons.rounded.SolarPower
+import androidx.compose.material.icons.rounded.ToggleOn
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -137,43 +160,77 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val pageFocus = remember { FocusRequester() }
     LaunchedEffect(page) { delay(150); runCatching { if (page.isEmpty()) rowFocus(lastPage.ifEmpty { "hue" }).requestFocus() else pageFocus.requestFocus() } }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(BS.BackgroundTop, BS.Background)))) {
+    // Aufbau wie die Einstellungen von Best Seat: Titel oben mittig, links ein großes Symbol mit Beschreibung,
+    // rechts die Liste. Oben hoch springt ans Ende, unten runter an den Anfang.
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
+    var hover by remember { mutableStateOf("") }
+    fun rowMod(key: String) = Modifier.focusRequester(rowFocus(key)).onFocusChanged { if (it.isFocused) hover = key }
+    val shown = page.ifEmpty { hover }
+    Box(Modifier.fillMaxSize().bestSeatBackground()) {
+      Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
+        Text(if (page.isEmpty()) "Einstellungen" else pageTitle(page), fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = BS.TextDim,
+            modifier = Modifier.align(Alignment.CenterHorizontally))
+        Row(Modifier.fillMaxSize()) {
+          Column(
+              Modifier.weight(0.42f).fillMaxSize().padding(start = 48.dp, end = 24.dp, bottom = 40.dp),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.Center,
+          ) {
+              Box(
+                  Modifier.size(250.dp).background(if (BS.light) Color(0xFFC9CBD1) else Color(0xFF5C5C5E), RoundedCornerShape(56.dp)),
+                  contentAlignment = Alignment.Center,
+              ) {
+                  androidx.tv.material3.Icon(pageIcon(shown), contentDescription = null, tint = if (BS.light) Color.White else Color(0xFF2C2C2E), modifier = Modifier.size(120.dp))
+              }
+              Spacer(Modifier.height(24.dp))
+              Text(pageDescription(shown), fontSize = 14.sp, color = BS.TextDim, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                  modifier = Modifier.widthIn(max = 380.dp))
+          }
         Column(
             Modifier
+                .weight(0.58f)
                 .fillMaxSize()
+                .onKeyEvent { e ->
+                    if (e.type != KeyEventType.KeyDown || (e.key != Key.DirectionUp && e.key != Key.DirectionDown)) return@onKeyEvent false
+                    val dir = if (e.key == Key.DirectionUp) androidx.compose.ui.focus.FocusDirection.Up else androidx.compose.ui.focus.FocusDirection.Down
+                    if (!focusManager.moveFocus(dir)) {
+                        // Am Rand: ans andere Ende der Liste
+                        val back = if (dir == androidx.compose.ui.focus.FocusDirection.Up) androidx.compose.ui.focus.FocusDirection.Down else androidx.compose.ui.focus.FocusDirection.Up
+                        var n = 0
+                        while (n++ < 300 && focusManager.moveFocus(back)) Unit
+                    }
+                    true
+                }
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 48.dp, vertical = 30.dp)
-                .widthIn(max = 900.dp)
+                .padding(start = 8.dp, end = 56.dp, top = 20.dp, bottom = 30.dp)
                 .focusRequester(pageFocus)
                 .focusGroup(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(if (page.isEmpty()) "Einstellungen" else pageTitle(page), fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
-            Text(if (page.isEmpty()) "Nach Verbindung sortiert · Zurück zur Startseite" else "OK auf einer Zeile zum Ändern · Zurück zur Übersicht", fontSize = 14.sp, color = BS.TextDim)
 
             if (page.isEmpty()) {
                 Header("Lokal im Heimnetz")
-                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", Modifier.focusRequester(rowFocus("hue"))) { lastPage = "hue"; page = "hue" }
-                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("comfee"))) { lastPage = "comfee"; page = "comfee" }
-                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("homee"))) { lastPage = "homee"; page = "homee" }
-                PageRow("Shelly", if (modules.shelly) (if (shelly.channels.isNotEmpty()) "${shelly.channels.size} Schalter" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("shelly"))) { lastPage = "shelly"; page = "shelly" }
-                PageRow("Meross", if (modules.meross) (if (meross.channels.isNotEmpty()) "${meross.channels.size} Steckdosen" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("meross"))) { lastPage = "meross"; page = "meross" }
+                PageRow("Philips Hue", if (modules.hue) (if (hue.configured) "${hue.lights.size} Geräte" else "Nicht gekoppelt") else "Aus", rowMod("hue")) { lastPage = "hue"; page = "hue" }
+                PageRow("Luftentfeuchter (Comfee)", if (modules.comfee) (if (comfee.status != null) "Verbunden" else "Nicht verbunden") else "Aus", rowMod("comfee")) { lastPage = "comfee"; page = "comfee" }
+                PageRow("homee", if (modules.homee) (if (homee.connected) "${homee.nodes.size} Geräte" else "Nicht verbunden") else "Aus", rowMod("homee")) { lastPage = "homee"; page = "homee" }
+                PageRow("Shelly", if (modules.shelly) (if (shelly.channels.isNotEmpty()) "${shelly.channels.size} Schalter" else "Nicht verbunden") else "Aus", rowMod("shelly")) { lastPage = "shelly"; page = "shelly" }
+                PageRow("Meross", if (modules.meross) (if (meross.channels.isNotEmpty()) "${meross.channels.size} Steckdosen" else "Nicht verbunden") else "Aus", rowMod("meross")) { lastPage = "meross"; page = "meross" }
                 Header("Cloud")
-                PageRow("Sonoff AirGuard", if (modules.sonoff) (if (sonoff.devices.isNotEmpty()) "${sonoff.devices.size} Geräte" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("sonoff"))) { lastPage = "sonoff"; page = "sonoff" }
-                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("hc"))) { lastPage = "hc"; page = "hc" }
-                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("tibber"))) { lastPage = "tibber"; page = "tibber" }
-                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", Modifier.focusRequester(rowFocus("anker"))) { lastPage = "anker"; page = "anker" }
-                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus", Modifier.focusRequester(rowFocus("roborock"))) { lastPage = "roborock"; page = "roborock" }
+                PageRow("Sonoff AirGuard", if (modules.sonoff) (if (sonoff.devices.isNotEmpty()) "${sonoff.devices.size} Geräte" else "Nicht verbunden") else "Aus", rowMod("sonoff")) { lastPage = "sonoff"; page = "sonoff" }
+                PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", rowMod("hc")) { lastPage = "hc"; page = "hc" }
+                PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", rowMod("tibber")) { lastPage = "tibber"; page = "tibber" }
+                PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", rowMod("anker")) { lastPage = "anker"; page = "anker" }
+                PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus", rowMod("roborock")) { lastPage = "roborock"; page = "roborock" }
                 Header("Apple Home")
-                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", Modifier.focusRequester(rowFocus("homekit"))) { lastPage = "homekit"; page = "homekit" }
+                PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", rowMod("homekit")) { lastPage = "homekit"; page = "homekit" }
                 Header("Allgemein")
-                PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe", Modifier.focusRequester(rowFocus("display"))) { lastPage = "display"; page = "display" }
-                PageRow("Räume", "${de.oettlin.smarthometv.orderedRooms(app).size}", Modifier.focusRequester(rowFocus("rooms"))) { lastPage = "rooms"; page = "rooms" }
-                PageRow("Geräte", "", Modifier.focusRequester(rowFocus("devices"))) { lastPage = "devices"; page = "devices" }
-                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus", Modifier.focusRequester(rowFocus("pin"))) { lastPage = "pin"; page = "pin" }
-                PageRow("Backup", "", Modifier.focusRequester(rowFocus("backup"))) { lastPage = "backup"; page = "backup" }
-                PageRow("Hintergrund", "", Modifier.focusRequester(rowFocus("background"))) { lastPage = "background"; page = "background" }
-                PageRow("Über Smarthome TV", app.updater.currentVersion, Modifier.focusRequester(rowFocus("about"))) { lastPage = "about"; page = "about" }
+                PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe", rowMod("display")) { lastPage = "display"; page = "display" }
+                PageRow("Räume", "${de.oettlin.smarthometv.orderedRooms(app).size}", rowMod("rooms")) { lastPage = "rooms"; page = "rooms" }
+                PageRow("Geräte", "", rowMod("devices")) { lastPage = "devices"; page = "devices" }
+                PageRow("Sicherheit (PIN)", if (PinLock.isSet(prefs)) "An" else "Aus", rowMod("pin")) { lastPage = "pin"; page = "pin" }
+                PageRow("Backup", "", rowMod("backup")) { lastPage = "backup"; page = "backup" }
+                PageRow("Hintergrund", "", rowMod("background")) { lastPage = "background"; page = "background" }
+                PageRow("Über Smarthome TV", app.updater.currentVersion, rowMod("about")) { lastPage = "about"; page = "about" }
             }
 
             if (page == "hue") {
@@ -496,6 +553,8 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
 
             Spacer(Modifier.height(20.dp))
         }
+        }
+      }
         pickRoomFor?.let { d -> RoomPicker(app, d) { pickRoomFor = null } }
         editRoom?.let { r -> RoomEditor(app, r, { editRoom = it }) { editRoom = null } }
         when (pinFlow) {
@@ -535,15 +594,15 @@ private fun RowSurface(onClick: () -> Unit, modifier: Modifier = Modifier, enabl
         onClick = onClick,
         enabled = enabled,
         modifier = modifier.fillMaxWidth().height(52.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
+        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(BS.rowRadius)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = BS.TileOff,
-            focusedContainerColor = Color.White,
+            focusedContainerColor = BS.TileOn,
             contentColor = BS.Text,
             focusedContentColor = BS.TextOnLight,
             disabledContainerColor = BS.TileOff.copy(alpha = 0.3f),
         ),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
     ) { content(false) }
 }
 
@@ -565,7 +624,7 @@ private fun ToggleRow(label: String, on: Boolean, modifier: Modifier = Modifier,
             // Schalter wie in tvOS
             Box(
                 Modifier.width(46.dp).height(26.dp)
-                    .background(if (on) Color(0xFF34C759) else Color(0xFF8E8E93).copy(alpha = 0.5f), RoundedCornerShape(13.dp)),
+                    .background(if (on) BS.Accent else if (BS.light) Color(0xFFAAAEB6) else Color(0xFF60626A), RoundedCornerShape(13.dp)),
                 contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
                 Box(Modifier.padding(3.dp).width(20.dp).height(20.dp).background(Color.White, RoundedCornerShape(10.dp)))
@@ -659,8 +718,8 @@ private fun EditRow(label: String, valueIn: String, secret: Boolean = false, mod
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .background(Color.White, RoundedCornerShape(14.dp))
-                .border(2.dp, BS.Accent, RoundedCornerShape(14.dp))
+                .background(Color.White, RoundedCornerShape(BS.rowRadius))
+                .border(2.dp, BS.Accent, RoundedCornerShape(BS.rowRadius))
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -753,6 +812,51 @@ private fun pageTitle(page: String) = when (page) {
     "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "devices" -> "Geräte"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
+}
+
+/** Großes Symbol links (wie Best Seat) für eine Seite bzw. die ausgewählte Zeile der Übersicht. */
+private fun pageIcon(page: String): androidx.compose.ui.graphics.vector.ImageVector = when (page) {
+    "hue" -> Icons.Rounded.Lightbulb
+    "comfee" -> Icons.Rounded.WaterDrop
+    "homee" -> Icons.Rounded.Hub
+    "shelly" -> Icons.Rounded.ToggleOn
+    "meross" -> Icons.Rounded.Power
+    "sonoff" -> Icons.Rounded.Air
+    "hc" -> Icons.Rounded.LocalCafe
+    "tibber" -> Icons.Rounded.Bolt
+    "anker" -> Icons.Rounded.SolarPower
+    "roborock" -> Icons.Rounded.CleaningServices
+    "homekit" -> Icons.Rounded.Home
+    "display" -> Icons.Rounded.GridView
+    "rooms" -> Icons.Rounded.MeetingRoom
+    "devices" -> Icons.Rounded.Devices
+    "pin" -> Icons.Rounded.Lock
+    "backup" -> Icons.Rounded.Backup
+    "background" -> Icons.Rounded.Autorenew
+    "about" -> Icons.Rounded.Info
+    else -> Icons.Rounded.Tune
+}
+
+private fun pageDescription(page: String) = when (page) {
+    "hue" -> "Lampen und Steckdosen der Hue Bridge im Heimnetz."
+    "comfee" -> "Luftentfeuchter von Comfee, direkt im Heimnetz gesteuert."
+    "homee" -> "Geräte des homee-Würfels: Rollläden, Dimmer, Sensoren."
+    "shelly" -> "Shelly-Schalter und Rollläden im Heimnetz, auch mit der Firmware Shelly-HomeKit."
+    "meross" -> "Steckdosen von Meross."
+    "sonoff" -> "Luftqualität, Temperatur und Luftfeuchtigkeit vom Sonoff AirGuard."
+    "hc" -> "Kaffeemaschine und Hausgeräte über Home Connect."
+    "tibber" -> "Strompreis und, mit Pulse, der Verbrauch in Echtzeit."
+    "anker" -> "Solar, Akku und Hausverbrauch der Anker SOLIX."
+    "roborock" -> "Saugroboter von Roborock."
+    "homekit" -> "Geräte dieser App in Apple Home zeigen."
+    "display" -> "Kacheln pro Reihe auf der Startseite."
+    "rooms" -> "Räume umbenennen, anordnen, ausblenden oder anlegen."
+    "devices" -> "Geräte einem Raum zuordnen oder ausblenden."
+    "pin" -> "Einstellungen mit einem PIN schützen."
+    "backup" -> "Einstellungen sichern und wiederherstellen."
+    "background" -> "Im Hintergrund weiterlaufen, damit HomeKit und Best Seat aktuell bleiben."
+    "about" -> "Version und Updates."
+    else -> "Dienste verbinden und die Startseite einrichten. Zurück führt zur Startseite."
 }
 
 /** Zeile der Übersicht: Name links, Zustand rechts, öffnet die Unterseite. */
