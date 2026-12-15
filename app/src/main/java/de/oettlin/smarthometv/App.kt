@@ -108,7 +108,9 @@ class App : Application() {
         // Kaffeevollautomat gefunden oder gewechselt: HomeKit-Brücke mit dem richtigen Namen neu aufbauen
         homeConnect.onApplianceChanged = {
             val name = homeConnect.state.value.appliance?.name
-            if (name != null && BridgeService.current?.coffeeName != name) BridgeService.restart(this)
+            // Nur wenn der Kaffeevollautomat überhaupt in Apple Home sein soll; sonst blieb coffeeName leer
+            // und jede Meldung von Home Connect startete die Brücke neu
+            if (name != null && prefs.homekitEnabled && prefs.hcHomeKit && BridgeService.current?.coffeeName != name) BridgeService.restart(this)
         }
         BridgeService.start(this)
         watchSummary()

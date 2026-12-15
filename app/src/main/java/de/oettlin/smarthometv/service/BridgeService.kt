@@ -38,7 +38,7 @@ class BridgeService : Service() {
 
     private val bridge = HomekitBridge()
 
-    init { current = bridge }
+    init { current = bridge; running = this }
     private var multicastLock: WifiManager.MulticastLock? = null
     private var wakeLock: PowerManager.WakeLock? = null
 
@@ -62,6 +62,9 @@ class BridgeService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // Jeder startForegroundService() verlangt erneut startForeground(), sonst beendet Android die App
+        // (stürzte so beim Einschalten des Kaffeevollautomaten ab, der die Brücke neu startet)
+        startForegroundCompat()
         if (intent?.action == ACTION_RESTART) restartBridge()
         return START_STICKY
     }
@@ -103,6 +106,7 @@ class BridgeService : Service() {
     }
 
     override fun onDestroy() {
+        if (running === this) running = null
         bridge.stop()
         multicastLock?.release()
         wakeLock?.release()
@@ -145,10 +149,20 @@ class BridgeService : Service() {
             }
         }
 
+        /** Laufender Dienst: dann die Brücke direkt neu starten, ohne erneutes startForegroundService(). */
+        @Volatile private var running: BridgeService? = null
+
         /** Nach Änderungen in den Einstellungen aufrufen. */
         fun restart(context: Context) {
+            // Läuft der Dienst schon, ohne Umweg über Android: TCL verbietet startForeground() teils aus dem
+            // Hintergrund, und ein verweigertes startForeground() nach startForegroundService() beendet die App.
+            running?.let { svc -> android.os.Handler(android.os.Looper.getMainLooper()).post { svc.restartBridge() }; return }
             val i = Intent(context, BridgeService::class.java).setAction(ACTION_RESTART)
-            context.startForegroundService(i)
+            try {
+                context.startForegroundService(i)
+            } catch (e: Exception) {
+                Log.w("BridgeService", "Konnte Dienst nicht neu starten", e)
+            }
         }
 
         fun refreshPairedFlag(context: Context) {
