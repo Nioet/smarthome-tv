@@ -236,7 +236,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 @Composable
 private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, gear: FocusRequester, onOpenSettings: () -> Unit,
     arranging: Boolean, onToggleArrange: () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    // Links bündig mit den Kacheln (die sitzen PANEL_PADDING im Raum)
+    Column(Modifier.padding(horizontal = PANEL_PADDING), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Spacer(Modifier.weight(1f))

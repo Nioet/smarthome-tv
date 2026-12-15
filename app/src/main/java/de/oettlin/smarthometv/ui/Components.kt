@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -225,11 +226,12 @@ fun AccessoryTile(
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
             // Ganz in der Farbe des Zustands; aus = Fläche wie in Best Seat, im Fokus weiß
-            containerColor = if (t == Tone.OFF) BS.TileOff else t.color,
+            // Bei Glass scheint der Hintergrund auch durch die farbige Fläche ein wenig durch
+            containerColor = if (t == Tone.OFF) BS.TileOff else if (BS.glass) t.color.copy(alpha = 0.86f) else t.color,
             focusedContainerColor = if (t == Tone.OFF) BS.TileOn else androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f),
             pressedContainerColor = if (t == Tone.OFF) BS.TileOn else t.color,
         ),
-        border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = Border.None) }
+        border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = if (t == Tone.OFF) Border.None else Border(it, shape = shape)) }
             ?: ClickableSurfaceDefaults.border(),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
@@ -240,7 +242,10 @@ fun AccessoryTile(
             t.darkText -> Color(0xFF3D2E00)
             else -> Color.White
         }
-        Column(Modifier.padding(TILE_PADDING)) {
+        // Glas über der Fläche (auch über der farbigen): Glanz oben, wie Glass in Best Seat
+        Column(Modifier.fillMaxSize().then(if (BS.glass && !(off && focused)) Modifier.background(Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (off) 0.10f else 0.24f), 0.5f to Color.White.copy(alpha = 0.03f), 1f to Color.Transparent)) else Modifier)
+            .padding(TILE_PADDING)) {
             Box(
                 Modifier
                     .size(ICON_CIRCLE)
