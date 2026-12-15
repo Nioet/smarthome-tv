@@ -285,7 +285,7 @@ fun AccessoryTile(
             Spacer(Modifier.weight(1f))
             Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
             Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (off && !sky) BS.TextDim else fg.copy(alpha = 0.85f))
+                color = if (off && !sky && effect !is TileEffect.Battery) BS.TextDim else fg.copy(alpha = 0.85f))
         }
         }
     }

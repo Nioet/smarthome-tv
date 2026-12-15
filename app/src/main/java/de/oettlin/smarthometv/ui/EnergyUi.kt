@@ -183,7 +183,9 @@ fun AnkerTiles(a: AnkerState, onOpen: () -> Unit, onSettings: () -> Unit) {
     AccessoryTile(Icons.Rounded.SolarPower, Orange, "Solar", a.solarPower?.let { watts(it) } ?: "–",
         on = false, tone = if ((a.solarPower ?: 0.0) > 5) Tone.LIGHT else Tone.OFF,
         effect = TileEffect.Sky(((a.solarPower ?: 0.0) / 800.0).toFloat()), onClick = onOpen)
-    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false, tone = batteryTone(a.batterySoc),
+    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false,
+        // Farbe kommt von der Füllung selbst (grün, unter 20 % rot), die Kachel bleibt Glas
+        tone = if (a.batterySoc == null) batteryTone(null) else Tone.OFF,
         effect = a.batterySoc?.let { TileEffect.Battery((it / 100).toFloat(), (a.batteryCharge ?: 0.0) > 5) }, onClick = onOpen)
     AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, tone = if ((a.outputPower ?: 0.0) > 5) Tone.ACTIVE else Tone.OFF,
         effect = a.outputPower?.takeIf { it > 5 }?.let { TileEffect.Flow(it.toFloat()) }, onClick = onOpen)

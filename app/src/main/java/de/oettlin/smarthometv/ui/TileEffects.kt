@@ -150,36 +150,31 @@ private fun WaterEffect(e: TileEffect.Water, modifier: Modifier) {
 
 @Composable
 private fun BatteryEffect(e: TileEffect.Battery, modifier: Modifier) {
-    // Wie der Wasserstand, aber liegend: die Ladung füllt die Kachel von links, die Kante wogt sanft.
-    // Lädt der Akku, wogt sie schneller und ein heller Schein läuft hinein.
-    val pState = loop(if (e.charging) 2600 else 4600, "battery")
-    val gState = if (e.charging) loop(3200, "charge") else ZERO
+    // Die ganze Kachel ist der Akku: glänzende Füllung von links (wie der klassische Lade-Akku),
+    // grün; unter 20 % rot und langsam blinkend; beim Laden pulsiert sie heller.
+    val low = e.level < 0.2f
+    val pState = when { e.charging -> loop(1800, "charge"); low -> loop(2400, "low"); else -> ZERO }
     Canvas(modifier) {
-        val p = pState.value
-        val right = size.width * e.level.coerceIn(0f, 1f)
-        val amp = 3.dp.toPx()
-        fun edge(y: Float, shift: Double) = right + amp * sin((y / size.height * 2 * PI + p * 2 * PI + shift)).toFloat()
-        val path = Path().apply {
-            moveTo(0f, 0f)
-            var y = 0f
-            while (y <= size.height) { lineTo(edge(y, 0.0), y); y += 4f }
-            lineTo(0f, size.height); close()
+        val pulse = 0.5f - 0.5f * cos(pState.value * 2 * PI).toFloat()   // 0..1..0
+        val w = (size.width * e.level.coerceIn(0f, 1f)).let { if (e.level > 0f) it.coerceAtLeast(6.dp.toPx()) else 0f }
+        if (w <= 0f) return@Canvas
+        val alpha = if (low && !e.charging) 1f - 0.45f * pulse else 1f
+        val colors = if (low) listOf(Color(0xFFFF8A7A), Color(0xFFF0322A), Color(0xFFA8160F), Color(0xFFFF4637))
+            else listOf(Color(0xFF7DFF6A), Color(0xFF2FD42A), Color(0xFF159A14), Color(0xFF38E035))
+        clipRect(0f, 0f, w, size.height) {
+            drawRect(Brush.verticalGradient(0f to colors[0], 0.40f to colors[1], 0.58f to colors[2], 1f to colors[3]), alpha = alpha)
+            // Glanzstreifen oben und feine Kante in der Mitte
+            drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.06f)), size.height * 0.07f, size.height * 0.38f),
+                Offset(0f, size.height * 0.07f), Size(w, size.height * 0.31f), alpha = alpha)
+            drawRect(Color.Black.copy(alpha = 0.14f), Offset(0f, size.height * 0.5f), Size(w, 2.dp.toPx()), alpha = alpha)
+            // Lädt: heller pulsieren
+            if (e.charging) drawRect(Color.White.copy(alpha = 0.22f * pulse))
         }
-        drawPath(path, Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.22f)), 0f, right.coerceAtLeast(1f)))
-        val line = Path().apply {
-            var y = 0f; var first = true
-            while (y <= size.height) { val x = edge(y, 1.3) + 2.dp.toPx(); if (first) { moveTo(x, y); first = false } else lineTo(x, y); y += 4f }
-        }
-        drawPath(line, Color.White.copy(alpha = 0.28f), style = Stroke(1.5.dp.toPx()))
-        if (e.charging && right > 0f) {
-            val x = right * gState.value
-            val w = size.width * 0.35f
-            clipRect(0f, 0f, right, size.height) {
-                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), x - w / 2, x + w / 2))
-            }
-        }
+        // Rand der Füllung leicht abgesetzt
+        drawRect(Color.White.copy(alpha = 0.35f * alpha), Offset(w - 1.5.dp.toPx(), 0f), Size(1.5.dp.toPx(), size.height))
     }
 }
+
 /** Sonnenhöhe in Grad (ohne Zeitgleichung, Deutschland), dazu der Stundenwinkel −180..180. */
 private fun sun(now: ZonedDateTime, lat: Double = 51.0, lon: Double = 10.0): Pair<Double, Double> {
     val utc = now.withZoneSameInstant(ZoneOffset.UTC)
