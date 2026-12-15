@@ -566,6 +566,7 @@ private fun ComfeeTiles(
         }
         AccessoryTile(
             Icons.Rounded.Hvac, BS.Water, "Luftentfeuchter", status, on = s?.on == true, tone = if (s?.on == true) Tone.AIR else Tone.OFF,
+            effect = if (s?.on == true) TileEffect.Air else null,
             modifier = Modifier.focusRequester(first),
             onLongClick = if (s != null) details else null,
             onClick = { if (s != null) toggle(s) else onOpenSettings() },
@@ -573,7 +574,8 @@ private fun ComfeeTiles(
     }
     if (s == null) return
     run {
-        AccessoryTile(Icons.Rounded.WaterDrop, BS.Water, "Luftfeuchtigkeit", "${s.currentHumidity} %", on = false, tone = humidityTone(s.currentHumidity), onClick = details)
+        AccessoryTile(Icons.Rounded.WaterDrop, BS.Water, "Luftfeuchtigkeit", "${s.currentHumidity} %", on = false, tone = humidityTone(s.currentHumidity),
+            effect = TileEffect.Water(s.currentHumidity / 100f), onClick = details)
     }
     run {
         AccessoryTile(Icons.Rounded.DeviceThermostat, BS.Warm, "Temperatur", "${fmt1(s.temperature)} °C", on = false, tone = temperatureTone(s.temperature), onClick = details)
@@ -581,7 +583,7 @@ private fun ComfeeTiles(
     run {
         AccessoryTile(
             Icons.Rounded.LocalDrink, BS.Water, "Wassertank", if (s.tankFull) "Voll – bitte leeren" else "OK",
-            on = false, warn = s.tankFull, tone = Tone.GOOD, onClick = details,
+            on = false, warn = s.tankFull, tone = Tone.GOOD, effect = TileEffect.Water(if (s.tankFull) 0.9f else 0.22f), onClick = details,
         )
     }
 }
@@ -600,7 +602,13 @@ private fun HueTile(l: HueLight, onClick: () -> Unit, onLongClick: (() -> Unit)?
         else -> "An"
     }
     val tone = when { !(l.on && l.reachable) -> Tone.OFF; l.kind == HueKind.LIGHT -> Tone.LIGHT; l.kind == HueKind.FAN -> Tone.AIR; else -> Tone.ACTIVE }
-    AccessoryTile(icon, tint, l.name, status, on = l.on && l.reachable, tone = tone, onLongClick = onLongClick, onClick = onClick)
+    val effect = when {
+        !(l.on && l.reachable) -> null
+        l.kind == HueKind.LIGHT -> TileEffect.Light(if (l.dimmable) l.brightness / 254f else 1f)
+        l.kind == HueKind.FAN -> TileEffect.Air
+        else -> null
+    }
+    AccessoryTile(icon, tint, l.name, status, on = l.on && l.reachable, tone = tone, onLongClick = onLongClick, effect = effect, onClick = onClick)
 }
 
 // ---------------------------------------------------------------- Detailfenster

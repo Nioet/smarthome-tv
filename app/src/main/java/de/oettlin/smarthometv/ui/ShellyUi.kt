@@ -25,6 +25,7 @@ fun ShellyTile(app: App, c: ShellyChannel) {
     if (c.roller) {
         val open = c.position?.let { it > 0 } ?: (c.lastDirection == "open")
         AccessoryTile(Icons.Rounded.Blinds, BS.Accent, c.name, shellyStatus(c), on = c.reachable && open, warn = !c.reachable,
+            effect = TileEffect.Blinds(c.position?.let { 1f - it / 100f } ?: if (open) 0f else 1f, moving = c.rollerState != "stop"),
             onClick = {
                 if (c.reachable) app.shelly.roller(c, when {
                     c.rollerState != "stop" -> "stop"
@@ -34,6 +35,7 @@ fun ShellyTile(app: App, c: ShellyChannel) {
             })
     } else {
         AccessoryTile(Icons.Rounded.Power, BS.Accent, c.name, shellyStatus(c), on = c.reachable && c.on, warn = !c.reachable,
+            effect = c.power?.takeIf { c.on && it > 1 }?.let { TileEffect.Flow(it.toFloat()) },
             onClick = { if (c.reachable) app.shelly.set(c, !c.on) })
     }
 }

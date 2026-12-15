@@ -55,6 +55,15 @@ private fun homeeAlarm(n: HomeeNode): String? = when {
     else -> null
 }
 
+/** Rollladen: Lamellen bis zur Position (homee: % zu); Dimmer an: Lichtschein; Verbrauch: Strom fließt. */
+private fun homeeEffect(n: HomeeNode): TileEffect? {
+    if (!n.available) return null
+    n.attr(T.POSITION)?.let { p -> return TileEffect.Blinds((p.value / 100).toFloat(), moving = n.attr(T.UP_DOWN)?.value?.toInt() in setOf(3, 4)) }
+    if (homeeOn(n)) n.attr(T.DIMMING_LEVEL)?.let { return TileEffect.Light((it.value / 100).toFloat()) }
+    n.attr(T.CURRENT_ENERGY_USE)?.takeIf { it.value > 1 }?.let { return TileEffect.Flow(it.value.toFloat()) }
+    return null
+}
+
 fun homeeOn(n: HomeeNode): Boolean = (n.attr(T.ON_OFF)?.value ?: 0.0) > 0
 
 fun homeeStatus(n: HomeeNode): String {
@@ -87,6 +96,7 @@ fun HomeeTile(app: App, n: HomeeNode, onDetail: () -> Unit) {
     val sw = n.attr(T.ON_OFF)?.takeIf { it.editable }
     AccessoryTile(icon, tint, n.name, homeeStatus(n), on = n.available && homeeOn(n), warn = homeeAlarm(n) != null,
         tone = homeeTone(n),
+        effect = homeeEffect(n),
         onLongClick = onDetail,
         onClick = { if (sw != null) app.homee.set(n.id, sw.id, if (sw.value > 0) 0.0 else 1.0) else onDetail() })
 }

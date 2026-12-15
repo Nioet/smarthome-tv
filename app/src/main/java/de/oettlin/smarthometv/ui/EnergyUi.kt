@@ -57,6 +57,15 @@ private fun levelColor(level: String) = when (level) {
 fun cents(eur: Double) = String.format(Locale.GERMANY, "%.1f ct", eur * 100)
 fun watts(w: Double) = if (kotlin.math.abs(w) >= 1000) String.format(Locale.GERMANY, "%.2f kW", w / 1000) else "${w.toInt()} W"
 
+/** Preise von 2 h vor bis 10 h nach jetzt als Kurve für die Kachel. */
+fun priceCurve(t: TibberState): TileEffect.PriceCurve? {
+    val now = java.time.OffsetDateTime.now()
+    val window = t.prices.filter { it.startsAt.isAfter(now.minusHours(2)) && it.startsAt.isBefore(now.plusHours(10)) }
+    if (window.size < 2) return null
+    val idx = window.indexOfLast { !it.startsAt.isAfter(now) }.coerceAtLeast(0)
+    return TileEffect.PriceCurve(window.map { it.total.toFloat() }, idx)
+}
+
 /** Kurztext für Kopfzeile und spätere Best-Seat-Anzeige. */
 fun priceSummary(t: TibberState): String? = t.current?.let { "${cents(it.total)} · ${levelName(it.level)}" }
 
@@ -70,14 +79,15 @@ fun TibberTiles(t: TibberState, onOpen: () -> Unit, onSettings: () -> Unit) {
     AccessoryTile(
         Icons.Rounded.Bolt, cur?.let { levelColor(it.level) } ?: Orange, "Strompreis",
         cur?.let { "${cents(it.total)} · ${levelName(it.level)}" } ?: (t.error ?: "Lade …"),
-        on = false, tone = priceTone(cur?.level), onClick = onOpen,
+        on = false, tone = priceTone(cur?.level), effect = priceCurve(t), onClick = onOpen,
     )
     if (t.liveEnabled) {
         val prod = t.powerProduction ?: 0.0
         AccessoryTile(
             Icons.Rounded.Speed, BS.Accent, if (prod > 0) "Einspeisung" else "Verbrauch jetzt",
             when { prod > 0 -> watts(prod); t.power != null -> watts(t.power); else -> "Warte auf Pulse …" },
-            on = false, tone = if (prod > 0) Tone.GOOD else Tone.OFF, onClick = onOpen,
+            on = false, tone = if (prod > 0) Tone.GOOD else Tone.OFF,
+            effect = (if (prod > 0) prod else t.power ?: 0.0).takeIf { it > 5 }?.let { TileEffect.Flow(it.toFloat()) }, onClick = onOpen,
         )
         if (t.consumptionToday != null) {
             AccessoryTile(
@@ -171,10 +181,14 @@ fun AnkerTiles(a: AnkerState, onOpen: () -> Unit, onSettings: () -> Unit) {
         return
     }
     AccessoryTile(Icons.Rounded.SolarPower, Orange, "Solar", a.solarPower?.let { watts(it) } ?: "–",
-        on = false, tone = if ((a.solarPower ?: 0.0) > 5) Tone.LIGHT else Tone.OFF, onClick = onOpen)
-    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false, tone = batteryTone(a.batterySoc), onClick = onOpen)
-    AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, tone = if ((a.outputPower ?: 0.0) > 5) Tone.ACTIVE else Tone.OFF, onClick = onOpen)
-    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it) + gridText(a), on = false, tone = if ((a.gridPower ?: 0.0) < -5) Tone.GOOD else Tone.OFF, onClick = onOpen) }
+        on = false, tone = if ((a.solarPower ?: 0.0) > 5) Tone.LIGHT else Tone.OFF,
+        effect = TileEffect.Sky(((a.solarPower ?: 0.0) / 800.0).toFloat()), onClick = onOpen)
+    AccessoryTile(Icons.Rounded.BatteryChargingFull, Green, "Akku", batteryText(a), on = false, tone = batteryTone(a.batterySoc),
+        effect = a.batterySoc?.let { TileEffect.Battery((it / 100).toFloat(), (a.batteryCharge ?: 0.0) > 5) }, onClick = onOpen)
+    AccessoryTile(Icons.Rounded.Bolt, BS.Accent, "Ausgang", a.outputPower?.let { watts(it) } ?: "–", on = false, tone = if ((a.outputPower ?: 0.0) > 5) Tone.ACTIVE else Tone.OFF,
+        effect = a.outputPower?.takeIf { it > 5 }?.let { TileEffect.Flow(it.toFloat()) }, onClick = onOpen)
+    a.homeLoad?.let { AccessoryTile(Icons.Rounded.Home, BS.Accent, "Haus", watts(it) + gridText(a), on = false, tone = if ((a.gridPower ?: 0.0) < -5) Tone.GOOD else Tone.OFF,
+        effect = it.takeIf { w -> w > 5 }?.let { w -> TileEffect.Flow(w.toFloat()) }, onClick = onOpen) }
 }
 
 /** "94 % · lädt 300 W" bzw. "entlädt 120 W". */

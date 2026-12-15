@@ -200,6 +200,8 @@ fun AccessoryTile(
     warn: Boolean = false,
     tone: Tone? = null,
     onLongClick: (() -> Unit)? = null,
+    /** Bewegtes Bild hinter dem Inhalt (Licht, Wasser, Strom, Himmel …), siehe [TileEffect]. */
+    effect: TileEffect? = null,
     onClick: () -> Unit,
 ) {
     val t = when {
@@ -236,12 +238,16 @@ fun AccessoryTile(
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
         val off = t == Tone.OFF
+        val sky = effect?.opaque == true
         val fg = when {
+            sky -> Color.White
             off && focused -> BS.TextOnLight
             off -> BS.Text
             t.darkText -> Color(0xFF3D2E00)
             else -> Color.White
         }
+        Box(Modifier.fillMaxSize()) {
+        effect?.let { TileEffectLayer(it, Modifier.matchParentSize()) }
         // Glas über der Fläche (auch über der farbigen): Glanz oben, wie Glass in Best Seat
         Column(Modifier.fillMaxSize().then(if (BS.glass && !(off && focused)) Modifier.background(Brush.verticalGradient(
             0f to Color.White.copy(alpha = if (off) 0.10f else 0.24f), 0.5f to Color.White.copy(alpha = 0.03f), 1f to Color.Transparent)) else Modifier)
@@ -251,6 +257,7 @@ fun AccessoryTile(
                     .size(ICON_CIRCLE)
                     .background(
                         when {
+                            sky -> Color.White.copy(alpha = 0.22f)
                             off && (focused || BS.light) -> Color.Black.copy(alpha = 0.08f)
                             t.darkText -> Color.Black.copy(alpha = 0.12f)
                             else -> Color.White.copy(alpha = 0.22f)
@@ -264,7 +271,8 @@ fun AccessoryTile(
             Spacer(Modifier.weight(1f))
             Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
             Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (off) (if (focused) BS.TextDimOnLight else BS.TextDim) else fg.copy(alpha = 0.85f))
+                color = if (off && !sky) (if (focused) BS.TextDimOnLight else BS.TextDim) else fg.copy(alpha = 0.85f))
+        }
         }
     }
 }
