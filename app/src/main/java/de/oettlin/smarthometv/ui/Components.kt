@@ -283,9 +283,12 @@ fun AccessoryTile(
                 Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.weight(1f))
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
-            Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (off && !sky && effect !is TileEffect.Battery) BS.TextDim else fg.copy(alpha = 0.85f))
+            // Auf der Akku-Füllung (und dem Himmel) ein weicher Schatten, damit die Schrift auf jeder Füllhöhe lesbar bleibt
+            val shadow = if (effect is TileEffect.Battery || sky) androidx.compose.ui.text.TextStyle(
+                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1f), 6f)) else androidx.compose.ui.text.TextStyle.Default
+            Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg, style = shadow)
+            Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadow,
+                color = if (off && !sky && effect !is TileEffect.Battery) BS.TextDim else fg.copy(alpha = if (effect is TileEffect.Battery) 1f else 0.85f))
         }
         }
     }

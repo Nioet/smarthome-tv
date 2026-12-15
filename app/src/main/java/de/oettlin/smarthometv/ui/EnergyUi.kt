@@ -57,10 +57,10 @@ private fun levelColor(level: String) = when (level) {
 fun cents(eur: Double) = String.format(Locale.GERMANY, "%.1f ct", eur * 100)
 fun watts(w: Double) = if (kotlin.math.abs(w) >= 1000) String.format(Locale.GERMANY, "%.2f kW", w / 1000) else "${w.toInt()} W"
 
-/** Preise von 1 h vor bis 9 h nach jetzt als Kurve für die Kachel. */
+/** Preise von 4 h vor bis 8 h nach jetzt (der Punkt „jetzt“ liegt so rechts neben dem Symbol) als Kurve für die Kachel. */
 fun priceCurve(t: TibberState): TileEffect.PriceCurve? {
     val now = java.time.OffsetDateTime.now()
-    val window = t.prices.filter { it.startsAt.isAfter(now.minusHours(1)) && it.startsAt.isBefore(now.plusHours(9)) }
+    val window = t.prices.filter { it.startsAt.isAfter(now.minusHours(4)) && it.startsAt.isBefore(now.plusHours(8)) }
     if (window.size < 2) return null
     val idx = window.indexOfLast { !it.startsAt.isAfter(now) }.coerceAtLeast(0)
     return TileEffect.PriceCurve(window.map { it.total.toFloat() }, idx)

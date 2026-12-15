@@ -160,7 +160,7 @@ private fun BatteryEffect(e: TileEffect.Battery, modifier: Modifier) {
         if (w <= 0f) return@Canvas
         val alpha = if (low && !e.charging) 1f - 0.45f * pulse else 1f
         val colors = if (low) listOf(Color(0xFFFF8A7A), Color(0xFFF0322A), Color(0xFFA8160F), Color(0xFFFF4637))
-            else listOf(Color(0xFF7DFF6A), Color(0xFF2FD42A), Color(0xFF159A14), Color(0xFF38E035))
+            else listOf(Color(0xFF62E453), Color(0xFF22B01E), Color(0xFF0F7A0E), Color(0xFF29C226))
         clipRect(0f, 0f, w, size.height) {
             drawRect(Brush.verticalGradient(0f to colors[0], 0.40f to colors[1], 0.58f to colors[2], 1f to colors[3]), alpha = alpha)
             // Glanzstreifen oben und feine Kante in der Mitte
@@ -235,12 +235,13 @@ private fun PriceEffect(e: TileEffect.PriceCurve, modifier: Modifier) {
         if (e.values.size < 2) return@Canvas
         val lo = e.values.min(); val hi = e.values.max().let { if (it - lo < 0.01f) lo + 0.01f else it }
         // Ganze Breite mit Rand, damit Kurve und Punkt nirgends angeschnitten werden
-        val top = 16.dp.toPx(); val bottom = size.height * 0.55f
-        val left = 46.dp.toPx(); val right = size.width - 18.dp.toPx()
+        // Über die ganze Kachel, von Rand zu Rand; Fläche darunter bis zum Boden
+        val top = 14.dp.toPx(); val bottom = size.height * 0.80f
+        val left = 0f; val right = size.width
         fun pt(i: Int) = Offset(left + (right - left) * i / (e.values.size - 1), bottom - (bottom - top) * (e.values[i] - lo) / (hi - lo))
         val path = Path().apply { e.values.indices.forEach { i -> val o = pt(i); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
-        val fill = Path().apply { addPath(path); lineTo(right, bottom + 6.dp.toPx()); lineTo(left, bottom + 6.dp.toPx()); close() }
-        drawPath(fill, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.18f), Color.Transparent), top, bottom + 6.dp.toPx()))
+        val fill = Path().apply { addPath(path); lineTo(right, size.height); lineTo(left, size.height); close() }
+        drawPath(fill, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.04f)), top, size.height))
         drawPath(path, Color.White.copy(alpha = 0.7f), style = Stroke(2.dp.toPx(), cap = StrokeCap.Round))
         val now = pt(e.now.coerceIn(0, e.values.size - 1))
         drawCircle(Color.White.copy(alpha = 0.35f * (1f - p)), 4.dp.toPx() + 8.dp.toPx() * p, now)
@@ -257,18 +258,21 @@ private fun FlowEffect(e: TileEffect.Flow, modifier: Modifier) {
     val wState = loop(5200, "flowWave")
     Canvas(modifier) {
         val p = pState.value; val w = wState.value
+        // Stärke nach Leistung: bei wenig Watt ein schwacher Schein, ab 3 kW hell und breit
+        val k = (e.watts / 3000f).coerceIn(0.12f, 1f)
         val y0 = size.height * 0.42f
         val amp = 2.5.dp.toPx()
         fun y(x: Float) = y0 + amp * sin((x / size.width * 2 * PI + w * 2 * PI)).toFloat()
         val line = Path().apply { var x = 0f; moveTo(0f, y(0f)); while (x <= size.width) { lineTo(x, y(x)); x += 4f } }
-        drawPath(line, Color.White.copy(alpha = 0.28f), style = Stroke(1.5.dp.toPx()))
-        val len = size.width * 0.45f
+        drawPath(line, Color.White.copy(alpha = 0.18f + 0.22f * k), style = Stroke((1.2f + 1.3f * k).dp.toPx()))
+        val len = size.width * (0.35f + 0.25f * k)
         val cx = -len / 2 + (size.width + len) * p
         clipRect(cx - len / 2, 0f, cx + len / 2, size.height) {
-            drawPath(line, Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent), cx - len / 2, cx + len / 2),
-                style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
+            drawPath(line, Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.55f + 0.45f * k), Color.Transparent), cx - len / 2, cx + len / 2),
+                style = Stroke((2f + 2f * k).dp.toPx(), cap = StrokeCap.Round))
         }
-        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent), Offset(cx, y(cx)), 16.dp.toPx()), 16.dp.toPx(), Offset(cx, y(cx)))
+        val glow = (12f + 14f * k).dp.toPx()
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.2f + 0.4f * k), Color.Transparent), Offset(cx, y(cx)), glow), glow, Offset(cx, y(cx)))
     }
 }
 @Composable
