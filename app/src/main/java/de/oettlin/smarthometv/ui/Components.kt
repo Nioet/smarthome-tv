@@ -24,6 +24,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -82,7 +83,12 @@ object BS {
             Color(lift, lift, lift, (110 * f).coerceAtMost(212f) / 255f)
         }
     }
-    val TileOffFocused get() = TileOn
+    /** Ausgeschaltete Kachel markiert: dieselbe Glasfläche, nur heller. */
+    val TileOffFocused: Color get() {
+        val c = TileOff
+        return if (light) Color.White.copy(alpha = (c.alpha + 0.25f).coerceAtMost(0.95f))
+        else Color(c.red + (1 - c.red) * 0.28f, c.green + (1 - c.green) * 0.28f, c.blue + (1 - c.blue) * 0.30f, (c.alpha + 0.12f).coerceAtMost(0.92f))
+    }
     val TileOn get() = if (light) Color.White else Color(0xFFECEEF2)   // Best Seat ROW_FOCUSED
     val TileOnFocused get() = TileOn
     val Text get() = if (light) Color(0xFF16181C) else Color.White
@@ -110,17 +116,25 @@ object BS {
  * Hintergrund wie ein unscharfes Bild hinter dem Glas von Best Seat: dunkle Grundfläche mit weichen Farbflächen
  * (blau oben links, violett rechts, warm unten). Hell: dieselben Farben als Pastell.
  */
-fun Modifier.bestSeatBackground(): Modifier = this.drawBehind {
-    drawRect(BS.Background)
-    val a = if (BS.light) 0.30f else 0.55f
-    val r = maxOf(size.width, size.height)
-    fun glow(c: Color, x: Float, y: Float, radius: Float) = drawRect(
-        Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent),
-            center = Offset(size.width * x, size.height * y), radius = r * radius))
-    glow(Color(0xFF2A5BD7), 0.12f, 0.10f, 0.55f)   // blau
-    glow(Color(0xFF8A3FD1), 0.92f, 0.35f, 0.50f)   // violett
-    glow(Color(0xFFD9643A), 0.45f, 1.05f, 0.55f)   // warm
-    glow(Color(0xFF1E9C9A), 0.95f, 1.00f, 0.35f)   // türkis
+fun Modifier.bestSeatBackground(): Modifier = this.drawWithCache {
+    // Einmal in ein Bild zeichnen: vier bildschirmgroße Verläufe in jedem Bild der Effekte überforderten den
+    // Grafikchip des TV (70 ms pro Bild), ein fertiges Bild kostet fast nichts.
+    val w = size.width.toInt().coerceAtLeast(1); val h = size.height.toInt().coerceAtLeast(1)
+    val light = BS.light
+    val img = androidx.compose.ui.graphics.ImageBitmap(w, h)
+    androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), size) {
+        drawRect(BS.Background)
+        val a = if (light) 0.30f else 0.55f
+        val r = maxOf(size.width, size.height)
+        fun glow(c: Color, x: Float, y: Float, radius: Float) = drawRect(
+            Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent),
+                center = Offset(size.width * x, size.height * y), radius = r * radius))
+        glow(Color(0xFF2A5BD7), 0.12f, 0.10f, 0.55f)   // blau
+        glow(Color(0xFF8A3FD1), 0.92f, 0.35f, 0.50f)   // violett
+        glow(Color(0xFFD9643A), 0.45f, 1.05f, 0.55f)   // warm
+        glow(Color(0xFF1E9C9A), 0.95f, 1.00f, 0.35f)   // türkis
+    }
+    onDrawBehind { drawImage(img) }
 }
 
 /** Liest das Design von Best Seat (content://tv.bestseat.launcher.theme: light, glass, opacity). */
@@ -230,10 +244,11 @@ fun AccessoryTile(
             // Ganz in der Farbe des Zustands; aus = Fläche wie in Best Seat, im Fokus weiß
             // Bei Glass scheint der Hintergrund auch durch die farbige Fläche ein wenig durch
             containerColor = if (t == Tone.OFF) BS.TileOff else if (BS.glass) t.color.copy(alpha = 0.86f) else t.color,
-            focusedContainerColor = if (t == Tone.OFF) BS.TileOn else androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f),
-            pressedContainerColor = if (t == Tone.OFF) BS.TileOn else t.color,
+            // Aus und markiert: nur heller, das Glas bleibt erkennbar
+            focusedContainerColor = if (t == Tone.OFF) BS.TileOffFocused else androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f),
+            pressedContainerColor = if (t == Tone.OFF) BS.TileOffFocused else t.color,
         ),
-        border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = if (t == Tone.OFF) Border.None else Border(it, shape = shape)) }
+        border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = Border(it, shape = shape)) }
             ?: ClickableSurfaceDefaults.border(),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
     ) {
@@ -241,7 +256,6 @@ fun AccessoryTile(
         val sky = effect?.opaque == true
         val fg = when {
             sky -> Color.White
-            off && focused -> BS.TextOnLight
             off -> BS.Text
             t.darkText -> Color(0xFF3D2E00)
             else -> Color.White
@@ -249,7 +263,7 @@ fun AccessoryTile(
         Box(Modifier.fillMaxSize()) {
         effect?.let { TileEffectLayer(it, Modifier.matchParentSize()) }
         // Glas über der Fläche (auch über der farbigen): Glanz oben, wie Glass in Best Seat
-        Column(Modifier.fillMaxSize().then(if (BS.glass && !(off && focused)) Modifier.background(Brush.verticalGradient(
+        Column(Modifier.fillMaxSize().then(if (BS.glass) Modifier.background(Brush.verticalGradient(
             0f to Color.White.copy(alpha = if (off) 0.10f else 0.24f), 0.5f to Color.White.copy(alpha = 0.03f), 1f to Color.Transparent)) else Modifier)
             .padding(TILE_PADDING)) {
             Box(
@@ -258,7 +272,7 @@ fun AccessoryTile(
                     .background(
                         when {
                             sky -> Color.White.copy(alpha = 0.22f)
-                            off && (focused || BS.light) -> Color.Black.copy(alpha = 0.08f)
+                            off && BS.light -> Color.Black.copy(alpha = 0.08f)
                             t.darkText -> Color.Black.copy(alpha = 0.12f)
                             else -> Color.White.copy(alpha = 0.22f)
                         },
@@ -271,7 +285,7 @@ fun AccessoryTile(
             Spacer(Modifier.weight(1f))
             Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
             Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = if (off && !sky) (if (focused) BS.TextDimOnLight else BS.TextDim) else fg.copy(alpha = 0.85f))
+                color = if (off && !sky) BS.TextDim else fg.copy(alpha = 0.85f))
         }
         }
     }

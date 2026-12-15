@@ -150,33 +150,36 @@ private fun WaterEffect(e: TileEffect.Water, modifier: Modifier) {
 
 @Composable
 private fun BatteryEffect(e: TileEffect.Battery, modifier: Modifier) {
-    val pState = if (e.charging) loop(1800, "battery") else ZERO
+    // Wie der Wasserstand, aber liegend: die Ladung füllt die Kachel von links, die Kante wogt sanft.
+    // Lädt der Akku, wogt sie schneller und ein heller Schein läuft hinein.
+    val pState = loop(if (e.charging) 2600 else 4600, "battery")
+    val gState = if (e.charging) loop(3200, "charge") else ZERO
     Canvas(modifier) {
         val p = pState.value
-        // Liegender Akku oben rechts neben dem Symbol
-        val w = size.width * 0.46f
-        val h = size.height * 0.26f
-        val left = size.width - w - 14.dp.toPx()
-        val top = 12.dp.toPx()
-        val r = CornerRadius(5.dp.toPx())
-        val stroke = 2.dp.toPx()
-        drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(left, top), Size(w, h), r, style = Stroke(stroke))
-        drawRoundRect(Color.White.copy(alpha = 0.85f), Offset(left + w + 1.dp.toPx(), top + h * 0.3f), Size(3.dp.toPx(), h * 0.4f), CornerRadius(1.5.dp.toPx()))
-        val inset = stroke + 2.dp.toPx()
-        val innerW = w - 2 * inset
-        val fillW = innerW * e.level.coerceIn(0f, 1f)
-        if (fillW > 0f) drawRoundRect(Color.White.copy(alpha = 0.75f), Offset(left + inset, top + inset), Size(fillW, h - 2 * inset), CornerRadius(2.5.dp.toPx()))
-        if (e.charging) {
-            // Licht läuft von links in den Akku bis zum Füllstand
-            val x = left + inset + (fillW.coerceAtLeast(innerW * 0.15f)) * p
-            clipRect(left + inset, top + inset, left + inset + fillW.coerceAtLeast(innerW * 0.15f), top + h - inset) {
-                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White, Color.Transparent), x - 14.dp.toPx(), x + 14.dp.toPx()),
-                    Offset(x - 14.dp.toPx(), top + inset), Size(28.dp.toPx(), h - 2 * inset))
+        val right = size.width * e.level.coerceIn(0f, 1f)
+        val amp = 3.dp.toPx()
+        fun edge(y: Float, shift: Double) = right + amp * sin((y / size.height * 2 * PI + p * 2 * PI + shift)).toFloat()
+        val path = Path().apply {
+            moveTo(0f, 0f)
+            var y = 0f
+            while (y <= size.height) { lineTo(edge(y, 0.0), y); y += 4f }
+            lineTo(0f, size.height); close()
+        }
+        drawPath(path, Brush.horizontalGradient(listOf(Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.22f)), 0f, right.coerceAtLeast(1f)))
+        val line = Path().apply {
+            var y = 0f; var first = true
+            while (y <= size.height) { val x = edge(y, 1.3) + 2.dp.toPx(); if (first) { moveTo(x, y); first = false } else lineTo(x, y); y += 4f }
+        }
+        drawPath(line, Color.White.copy(alpha = 0.28f), style = Stroke(1.5.dp.toPx()))
+        if (e.charging && right > 0f) {
+            val x = right * gState.value
+            val w = size.width * 0.35f
+            clipRect(0f, 0f, right, size.height) {
+                drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), x - w / 2, x + w / 2))
             }
         }
     }
 }
-
 /** Sonnenhöhe in Grad (ohne Zeitgleichung, Deutschland), dazu der Stundenwinkel −180..180. */
 private fun sun(now: ZonedDateTime, lat: Double = 51.0, lon: Double = 10.0): Pair<Double, Double> {
     val utc = now.withZoneSameInstant(ZoneOffset.UTC)
@@ -236,8 +239,9 @@ private fun PriceEffect(e: TileEffect.PriceCurve, modifier: Modifier) {
         val p = pState.value
         if (e.values.size < 2) return@Canvas
         val lo = e.values.min(); val hi = e.values.max().let { if (it - lo < 0.01f) lo + 0.01f else it }
-        val top = 14.dp.toPx(); val bottom = size.height * 0.52f
-        val left = 44.dp.toPx(); val right = size.width - 12.dp.toPx()
+        // Ganze Breite mit Rand, damit Kurve und Punkt nirgends angeschnitten werden
+        val top = 16.dp.toPx(); val bottom = size.height * 0.55f
+        val left = 46.dp.toPx(); val right = size.width - 18.dp.toPx()
         fun pt(i: Int) = Offset(left + (right - left) * i / (e.values.size - 1), bottom - (bottom - top) * (e.values[i] - lo) / (hi - lo))
         val path = Path().apply { e.values.indices.forEach { i -> val o = pt(i); if (i == 0) moveTo(o.x, o.y) else lineTo(o.x, o.y) } }
         val fill = Path().apply { addPath(path); lineTo(right, bottom + 6.dp.toPx()); lineTo(left, bottom + 6.dp.toPx()); close() }
@@ -251,20 +255,27 @@ private fun PriceEffect(e: TileEffect.PriceCurve, modifier: Modifier) {
 
 @Composable
 private fun FlowEffect(e: TileEffect.Flow, modifier: Modifier) {
-    // Je mehr Watt, desto schneller (2,4 s bei wenig, 0,7 s ab 3 kW)
-    val ms = (2400 - (e.watts.coerceIn(0f, 3000f) / 3000f) * 1700).toInt()
+    // Ruhig wie der Wasserstand: eine sanft wogende Leitung, auf der ein weicher Schein entlangzieht
+    // (6 s bei wenig Leistung, 3 s ab 3 kW).
+    val ms = (6000 - (e.watts.coerceIn(0f, 3000f) / 3000f) * 3000).toInt()
     val pState = loop(ms, "flow")
+    val wState = loop(5200, "flowWave")
     Canvas(modifier) {
-        val p = pState.value
-        val y = size.height * 0.40f
-        drawLine(Color.White.copy(alpha = 0.18f), Offset(0f, y), Offset(size.width, y), 2.dp.toPx())
-        for (k in 0 until 3) {
-            val x = ((p + k / 3f) % 1f) * (size.width + 40.dp.toPx()) - 20.dp.toPx()
-            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.9f), Color(0x8878BEFF), Color.Transparent), Offset(x, y), 12.dp.toPx()), 12.dp.toPx(), Offset(x, y))
+        val p = pState.value; val w = wState.value
+        val y0 = size.height * 0.42f
+        val amp = 2.5.dp.toPx()
+        fun y(x: Float) = y0 + amp * sin((x / size.width * 2 * PI + w * 2 * PI)).toFloat()
+        val line = Path().apply { var x = 0f; moveTo(0f, y(0f)); while (x <= size.width) { lineTo(x, y(x)); x += 4f } }
+        drawPath(line, Color.White.copy(alpha = 0.28f), style = Stroke(1.5.dp.toPx()))
+        val len = size.width * 0.45f
+        val cx = -len / 2 + (size.width + len) * p
+        clipRect(cx - len / 2, 0f, cx + len / 2, size.height) {
+            drawPath(line, Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.85f), Color.Transparent), cx - len / 2, cx + len / 2),
+                style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round))
         }
+        drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = 0.35f), Color.Transparent), Offset(cx, y(cx)), 16.dp.toPx()), 16.dp.toPx(), Offset(cx, y(cx)))
     }
 }
-
 @Composable
 private fun AirEffect(modifier: Modifier) {
     val pState = loop(2600, "air")
