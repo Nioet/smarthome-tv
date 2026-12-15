@@ -156,6 +156,8 @@ private fun BatteryEffect(e: TileEffect.Battery, modifier: Modifier) {
     val pState = when { e.charging -> loop(1800, "charge"); low -> loop(2400, "low"); else -> ZERO }
     Canvas(modifier) {
         val pulse = 0.5f - 0.5f * cos(pState.value * 2 * PI).toFloat()   // 0..1..0
+        // Dezente Tönung der ganzen Kachel, damit der leere Teil nicht leer wirkt
+        drawRect((if (low) Color(0xFFD3473F) else Color(0xFF22B01E)).copy(alpha = 0.20f))
         val w = (size.width * e.level.coerceIn(0f, 1f)).let { if (e.level > 0f) it.coerceAtLeast(6.dp.toPx()) else 0f }
         if (w <= 0f) return@Canvas
         val alpha = if (low && !e.charging) 1f - 0.45f * pulse else 1f
@@ -260,6 +262,8 @@ private fun FlowEffect(e: TileEffect.Flow, modifier: Modifier) {
         val p = pState.value; val w = wState.value
         // Stärke nach Leistung: bei wenig Watt ein schwacher Schein, ab 3 kW hell und breit
         val k = (e.watts / 3000f).coerceIn(0.12f, 1f)
+        // Dezente blaue Tönung, kräftiger bei mehr Leistung
+        drawRect(Color(0xFF4A90FF).copy(alpha = 0.14f + 0.14f * k))
         val y0 = size.height * 0.42f
         val amp = 2.5.dp.toPx()
         fun y(x: Float) = y0 + amp * sin((x / size.width * 2 * PI + w * 2 * PI)).toFloat()
