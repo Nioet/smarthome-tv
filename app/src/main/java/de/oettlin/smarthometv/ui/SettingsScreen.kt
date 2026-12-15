@@ -163,10 +163,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     // Aufbau wie die Einstellungen von Best Seat: Titel oben mittig, links ein großes Symbol mit Beschreibung,
     // rechts die Liste. Oben hoch springt ans Ende, unten runter an den Anfang.
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
-    var hover by remember { mutableStateOf("") }
-    fun rowMod(key: String) = Modifier.focusRequester(rowFocus(key)).onFocusChanged { if (it.isFocused) hover = key }
-    val shown = page.ifEmpty { hover }
-    Box(Modifier.fillMaxSize().bestSeatBackground()) {
+    // Nur das Symbol links liest die markierte Zeile: sonst baute jeder Schritt in der Liste den ganzen
+    // Bildschirm neu auf (Ruckeln)
+    val hover = remember { mutableStateOf("") }
+    fun rowMod(key: String) = Modifier.focusRequester(rowFocus(key)).onFocusChanged { if (it.isFocused) hover.value = key }
+    Box(Modifier.fillMaxSize().bestSeatBackground(dim = true)) {
       Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
         Text(if (page.isEmpty()) "Einstellungen" else pageTitle(page), fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = BS.TextDim,
             modifier = Modifier.align(Alignment.CenterHorizontally))
@@ -175,17 +176,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
               Modifier.weight(0.42f).fillMaxSize().padding(start = 48.dp, end = 24.dp, bottom = 40.dp),
               horizontalAlignment = Alignment.CenterHorizontally,
               verticalArrangement = Arrangement.Center,
-          ) {
-              Box(
-                  Modifier.size(250.dp).background(if (BS.light) Color(0xFFC9CBD1) else Color(0xFF5C5C5E), RoundedCornerShape(56.dp)),
-                  contentAlignment = Alignment.Center,
-              ) {
-                  androidx.tv.material3.Icon(pageIcon(shown), contentDescription = null, tint = if (BS.light) Color.White else Color(0xFF2C2C2E), modifier = Modifier.size(120.dp))
-              }
-              Spacer(Modifier.height(24.dp))
-              Text(pageDescription(shown), fontSize = 14.sp, color = BS.TextDim, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                  modifier = Modifier.widthIn(max = 380.dp))
-          }
+          ) { SettingsSide(page, hover) }
         Column(
             Modifier
                 .weight(0.58f)
@@ -870,4 +861,20 @@ private fun PageRow(label: String, status: String, modifier: Modifier = Modifier
             Text("  ›", fontSize = 18.sp)
         }
     }
+}
+
+
+/** Linke Seite der Einstellungen: großes Symbol und Beschreibung der markierten Zeile. */
+@Composable
+private fun SettingsSide(page: String, hover: androidx.compose.runtime.State<String>) {
+    val shown = page.ifEmpty { hover.value }
+              Box(
+                  Modifier.size(250.dp).background(if (BS.light) Color(0xFFC9CBD1) else Color(0xFF5C5C5E), RoundedCornerShape(56.dp)),
+                  contentAlignment = Alignment.Center,
+              ) {
+                  androidx.tv.material3.Icon(pageIcon(shown), contentDescription = null, tint = if (BS.light) Color.White else Color(0xFF2C2C2E), modifier = Modifier.size(120.dp))
+              }
+              Spacer(Modifier.height(24.dp))
+              Text(pageDescription(shown), fontSize = 14.sp, color = BS.TextDim, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                  modifier = Modifier.widthIn(max = 380.dp))
 }

@@ -116,7 +116,8 @@ object BS {
  * Hintergrund wie ein unscharfes Bild hinter dem Glas von Best Seat: dunkle Grundfläche mit weichen Farbflächen
  * (blau oben links, violett rechts, warm unten). Hell: dieselben Farben als Pastell.
  */
-fun Modifier.bestSeatBackground(): Modifier = this.drawWithCache {
+/** [dim]: dunkler, ruhiger Hintergrund (Einstellungen), damit die Liste besser lesbar ist. */
+fun Modifier.bestSeatBackground(dim: Boolean = false): Modifier = this.drawWithCache {
     // Einmal in ein Bild zeichnen: vier bildschirmgroße Verläufe in jedem Bild der Effekte überforderten den
     // Grafikchip des TV (70 ms pro Bild), ein fertiges Bild kostet fast nichts.
     val w = size.width.toInt().coerceAtLeast(1); val h = size.height.toInt().coerceAtLeast(1)
@@ -124,7 +125,7 @@ fun Modifier.bestSeatBackground(): Modifier = this.drawWithCache {
     val img = androidx.compose.ui.graphics.ImageBitmap(w, h)
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), size) {
         drawRect(BS.Background)
-        val a = if (light) 0.30f else 0.55f
+        val a = (if (light) 0.30f else 0.55f) * (if (dim) 0.4f else 1f)
         val r = maxOf(size.width, size.height)
         fun glow(c: Color, x: Float, y: Float, radius: Float) = drawRect(
             Brush.radialGradient(listOf(c.copy(alpha = a), c.copy(alpha = a * 0.35f), Color.Transparent),
