@@ -123,7 +123,7 @@ object PrinterOverlay {
                 background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
                 clipToOutline = true
             }
-            val cam = BambuCameraView(ctx)
+            val cam = BambuCameraView(ctx, overlay = true)
             // Bambu-Kamera 1680×1080; Grundgröße 352 dp breit (gut ein Drittel des Bildschirms), davon bambuPipSize %
             val w = 352 * app.prefs.bambuPipSize.coerceIn(30, 150) / 100
             root.addView(cam, android.widget.FrameLayout.LayoutParams(dp(w), dp(w * 1080 / 1680)))

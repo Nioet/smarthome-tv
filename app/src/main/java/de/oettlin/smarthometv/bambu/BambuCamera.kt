@@ -34,11 +34,15 @@ import javax.net.ssl.SSLSocket
  *    127.0.0.1:<frei> → TLS → Drucker:322.
  */
 @SuppressLint("ViewConstructor")
-class BambuCameraView(context: Context) : FrameLayout(context) {
+/**
+ * @param overlay true im Bild-in-Bild über anderen Apps: TextureView (eine SurfaceView zeigt der Philips dort nicht).
+ *   In der App eine SurfaceView: eigene Ebene, ruckelt nicht, wenn die Oberfläche gerade viel zeichnet.
+ */
+class BambuCameraView(context: Context, private val overlay: Boolean = false) : FrameLayout(context) {
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
     // TextureView statt SurfaceView: Philips zeigt eine SurfaceView im Bild-in-Bild über anderen Apps nicht an
     // (nur im Screenshot), die TextureView wird normal ins Fenster gezeichnet. Das Feld hat schon das Kameraformat.
-    private val player = android.view.TextureView(context)
+    private val player: android.view.View = if (overlay) android.view.TextureView(context) else android.view.SurfaceView(context)
     private val label = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
     }
@@ -146,7 +150,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
         val uri = "rtsp://127.0.0.1:${tun.port}$path"
         val source = RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(uri))
         exo = ExoPlayer.Builder(context).build().also { p ->
-            p.setVideoTextureView(player)
+            if (player is android.view.TextureView) p.setVideoTextureView(player) else p.setVideoSurfaceView(player as android.view.SurfaceView)
             p.volume = 0f
             p.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) = Unit
@@ -157,6 +161,31 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
                     // Nach kurzer Pause erneut versuchen
                     main.postDelayed({ if (exo === p) { p.prepare(); p.play() } }, 8_000)
                 }
+            })
+            // Messung (Protokoll alle 10 s): Bilder/s, größte Lücke zwischen zwei Bildern, verworfene Bilder
+            val stats = longArrayOf(0, 0, 0, System.nanoTime(), 0) // Bilder, größte Lücke ns, verworfen, Fensterstart, letztes Bild
+            val gaps = IntArray(8) // Abstände der geplanten Anzeigezeiten in Bildschirmtakten (60 Hz): 0,1,2,3,4+
+            var lastPts = 0L
+            val ptsGaps = IntArray(6)
+            p.setVideoFrameMetadataListener { pts, releaseTimeNs, _, _ ->
+                synchronized(stats) {
+                    val now = System.nanoTime()
+                    if (stats[4] != 0L) {
+                        stats[1] = maxOf(stats[1], releaseTimeNs - stats[4])
+                        gaps[((releaseTimeNs - stats[4] + 8_333_333) / 16_666_667).toInt().coerceIn(0, 7)]++
+                        ptsGaps[((pts - lastPts + 8_333) / 16_667).toInt().coerceIn(0, 5)]++
+                    }
+                    stats[4] = releaseTimeNs; lastPts = pts; stats[0]++
+                    if (now - stats[3] > 10_000_000_000L) {
+                        Log.i(TAG, "Bilder: ${stats[0] / 10.0}/s, größte Lücke ${stats[1] / 1_000_000} ms, verworfen ${stats[2]}, Takte ${gaps.toList()}, Zeitstempel-Takte ${ptsGaps.toList()}, Tunnel ${tun.stats()}")
+                        stats[0] = 0; stats[1] = 0; stats[2] = 0; stats[3] = now; gaps.fill(0); ptsGaps.fill(0)
+                    }
+                }
+            }
+            p.addAnalyticsListener(object : androidx.media3.exoplayer.analytics.AnalyticsListener {
+                override fun onDroppedVideoFrames(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, n: Int, ms: Long) { synchronized(stats) { stats[2] += n.toLong() } }
+                override fun onPlaybackParametersChanged(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, pp: androidx.media3.common.PlaybackParameters) { Log.i(TAG, "Tempo ${pp.speed}") }
+                override fun onVideoDecoderInitialized(t: androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime, name: String, a: Long, b: Long) { Log.i(TAG, "Decoder $name") }
             })
             p.setMediaSource(source); p.prepare(); p.play()
             // Verbindung steht, aber kein Bild (z. B. Kammerlicht aus): nach 8 s Hinweis statt leerem Feld
@@ -198,6 +227,12 @@ class RtspsTunnel(
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
     val port: Int = server.localPort
     @Volatile private var closed = false
+    @Volatile private var lastIn = 0L
+    @Volatile private var maxGapIn = 0L
+    @Volatile private var packetsIn = 0L
+    @Volatile private var bytesIn = 0L
+    /** Seit dem letzten Aufruf: Pakete, kB/s (bei 10 s), größte Lücke zwischen zwei Paketen vom Drucker. */
+    fun stats(): String { val r = "$packetsIn Pakete, ${bytesIn / 10_240} kB/s, Lücke ${maxGapIn / 1_000_000} ms"; packetsIn = 0; bytesIn = 0; maxGapIn = 0; return r }
     @Volatile var authFailed = false
         private set
     private val open = java.util.Collections.synchronizedList(ArrayList<Socket>())
@@ -253,7 +288,12 @@ class RtspsTunnel(
             up.start()
             val i = DataInputStream(remote.getInputStream().buffered())
             while (true) {
-                val m = readRtspMsg(i) { frame -> synchronized(toClient) { toClient.write(frame); toClient.flush() } } ?: break
+                val m = readRtspMsg(i) { frame ->
+                    val now = System.nanoTime()
+                    if (lastIn != 0L) maxGapIn = maxOf(maxGapIn, now - lastIn)
+                    lastIn = now; packetsIn++; bytesIn += frame.size
+                    synchronized(toClient) { toClient.write(frame); toClient.flush() }
+                } ?: break
                 val cseq = m.header("CSeq")
                 if (m.firstLine.contains(" 401 ") && cseq != null) {
                     val auth = m.header("WWW-Authenticate").orEmpty()
