@@ -67,6 +67,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Bild-in-Bild des Druckers ausblenden, solange die App selbst vorne ist (dort gibt es die Kachel)
+        de.oettlin.smarthometv.bambu.PrinterOverlay.appInFront = true
         // Design von Best Seat übernehmen (hell/dunkel, Glass): bei jedem Öffnen neu, falls es dort geändert wurde
         BestSeatLook.apply(this)
         val app = application as App
