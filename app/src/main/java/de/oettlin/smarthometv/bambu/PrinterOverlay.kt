@@ -32,7 +32,7 @@ object PrinterOverlay {
     private const val SHORT_MS = 20_000L
     private val main = Handler(Looper.getMainLooper())
     private var job: Job? = null
-    private var view: LinearLayout? = null
+    private var view: android.view.View? = null
     private var camera: BambuCameraView? = null
     private var title: TextView? = null
     private var status: TextView? = null
@@ -118,22 +118,34 @@ object PrinterOverlay {
         fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
         val wm = ctx.getSystemService(WindowManager::class.java)
         if (view == null) {
-            val root = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
+            // Text und Fortschritt liegen über dem Video (unten auf einem dunklen Verlauf); ohne Kamera nur die Leiste
+            val root = android.widget.FrameLayout(ctx).apply {
+                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
                 clipToOutline = true
-                setPadding(0, 0, 0, dp(8))
             }
             val cam = BambuCameraView(ctx)
             // Bambu-Kamera 1680×1080; Grundgröße 352 dp breit (gut ein Drittel des Bildschirms), davon bambuPipSize %
             val w = 352 * app.prefs.bambuPipSize.coerceIn(30, 150) / 100
-            root.addView(cam, LinearLayout.LayoutParams(dp(w), dp(w * 1080 / 1680)))
-            // Kompakt: ohne Druckername, nur Zustand (darf umbrechen statt abgeschnitten zu werden)
+            root.addView(cam, android.widget.FrameLayout.LayoutParams(dp(w), dp(w * 1080 / 1680)))
+            val info = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                    intArrayOf(Color.argb(200, 0, 0, 0), Color.argb(120, 0, 0, 0), Color.TRANSPARENT))
+                setPadding(0, dp(14), 0, 0)
+            }
             val t = TextView(ctx)
-            val s = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 13f; setPadding(dp(12), dp(7), dp(12), dp(5)); maxLines = 2 }
-            val b = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-            root.addView(s, LinearLayout.LayoutParams(dp(w), LinearLayout.LayoutParams.WRAP_CONTENT))
-            root.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { setMargins(dp(12), 0, dp(12), 0) })
+            val s = TextView(ctx).apply {
+                setTextColor(Color.WHITE); textSize = 13f; setPadding(dp(10), 0, dp(10), dp(5)); maxLines = 2
+                setShadowLayer(dp(3).toFloat(), 0f, 0f, Color.BLACK)
+            }
+            val b = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 100
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(90, 255, 255, 255))
+            }
+            info.addView(s)
+            info.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)))
+            root.addView(info, android.widget.FrameLayout.LayoutParams(dp(w), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             val corner = app.prefs.bambuPipCorner
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
