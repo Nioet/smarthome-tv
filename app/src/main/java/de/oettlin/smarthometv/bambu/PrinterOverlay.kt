@@ -122,17 +122,18 @@ object PrinterOverlay {
                 orientation = LinearLayout.VERTICAL
                 background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
                 clipToOutline = true
-                setPadding(0, 0, 0, dp(10))
+                setPadding(0, 0, 0, dp(8))
             }
             val cam = BambuCameraView(ctx)
             // Bambu-Kamera 1680×1080; Grundgröße 352 dp breit (gut ein Drittel des Bildschirms), davon bambuPipSize %
             val w = 352 * app.prefs.bambuPipSize.coerceIn(30, 150) / 100
             root.addView(cam, LinearLayout.LayoutParams(dp(w), dp(w * 1080 / 1680)))
-            val t = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 14f; setPadding(dp(14), dp(8), dp(14), 0); isSingleLine = true }
-            val s = TextView(ctx).apply { setTextColor(Color.argb(200, 255, 255, 255)); textSize = 12f; setPadding(dp(14), dp(2), dp(14), dp(6)); isSingleLine = true }
+            // Kompakt: ohne Druckername, nur Zustand (darf umbrechen statt abgeschnitten zu werden)
+            val t = TextView(ctx)
+            val s = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 13f; setPadding(dp(12), dp(7), dp(12), dp(5)); maxLines = 2 }
             val b = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
-            root.addView(t); root.addView(s)
-            root.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { setMargins(dp(14), 0, dp(14), 0) })
+            root.addView(s, LinearLayout.LayoutParams(dp(w), LinearLayout.LayoutParams.WRAP_CONTENT))
+            root.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { setMargins(dp(12), 0, dp(12), 0) })
             val corner = app.prefs.bambuPipCorner
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -142,8 +143,10 @@ object PrinterOverlay {
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT,
             ).apply {
-                gravity = (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END)
-                x = dp(36); y = dp(36)
+                // 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts, 4 links mittig, 5 rechts mittig
+                gravity = when (corner) { 4 -> Gravity.CENTER_VERTICAL or Gravity.START; 5 -> Gravity.CENTER_VERTICAL or Gravity.END
+                    else -> (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END) }
+                x = dp(16); y = if (corner >= 4) 0 else dp(16)
             }
             try { wm.addView(root, lp) } catch (e: Exception) { Log.w(TAG, "Einblenden", e); return }
             view = root; camera = cam; title = t; status = s; bar = b
@@ -153,11 +156,12 @@ object PrinterOverlay {
         camera?.visibility = if (withCam) View.VISIBLE else View.GONE
         if (withCam) camera?.show(p) else camera?.release()
         shownSerial = p.serial
-        title?.text = p.name
-        status?.text = listOfNotNull(
-            de.oettlin.smarthometv.ui.bambuStatus(p),
-            p.layer?.takeIf { p.active && (p.totalLayers ?: 0) > 0 }?.let { "Schicht $it/${p.totalLayers}" },
-        ).joinToString(" · ")
+        // Kompakt: beim Drucken nur Fortschritt und Restzeit („42 % · 1:05“), pausiert mit Hinweis, sonst der Zustand
+        status?.text = when {
+            p.printing -> listOfNotNull("${p.percent ?: 0} %", bambuRemaining(p.remainingMin)).joinToString(" · ")
+            p.active -> listOfNotNull(bambuStateName(p), "${p.percent ?: 0} %", bambuRemaining(p.remainingMin)).joinToString(" · ")
+            else -> de.oettlin.smarthometv.ui.bambuStatus(p)
+        }
         bar?.progress = p.percent ?: 0
         bar?.visibility = if (p.active || p.finished) View.VISIBLE else View.GONE
     }

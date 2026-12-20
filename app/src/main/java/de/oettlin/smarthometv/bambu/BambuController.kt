@@ -79,7 +79,8 @@ fun bambuStateName(p: BambuPrinter): String = when {
     }
 }
 
-fun bambuRemaining(min: Int?): String? = min?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" }
+/** Restzeit als Stunden:Minuten, z. B. 1:05 oder 0:45. */
+fun bambuRemaining(min: Int?): String? = min?.takeIf { it > 0 }?.let { "%d:%02d".format(it / 60, it % 60) }
 
 /**
  * Bambu Lab über die Bambu-Cloud (Konto wie in Bambu Handy/Studio, nachgebaut nach OpenBambuAPI und ha-bambulab):

@@ -440,10 +440,12 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
                     }
                     if (prefs.bambuPip != "off" || pip != "Aus") {
-                        val corners = listOf("Oben links", "Oben rechts", "Unten links", "Unten rechts")
-                        var corner by remember { mutableStateOf(corners[prefs.bambuPipCorner.coerceIn(0, 3)]) }
-                        PageRow("Ecke", corner, Modifier) {
-                            prefs.bambuPipCorner = (prefs.bambuPipCorner + 1) % 4; corner = corners[prefs.bambuPipCorner]
+                        val corners = listOf("Oben links", "Oben rechts", "Unten links", "Unten rechts", "Links mittig", "Rechts mittig")
+                        // im Uhrzeigersinn: oben links → oben rechts → rechts mittig → unten rechts → unten links → links mittig
+                        val cycle = listOf(0, 1, 5, 3, 2, 4)
+                        var corner by remember { mutableStateOf(corners[prefs.bambuPipCorner.coerceIn(0, 5)]) }
+                        PageRow("Position", corner, Modifier) {
+                            prefs.bambuPipCorner = cycle[(cycle.indexOf(prefs.bambuPipCorner.coerceIn(0, 5)) + 1) % cycle.size]; corner = corners[prefs.bambuPipCorner]
                             de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
                         }
                         var size by remember { mutableStateOf(prefs.bambuPipSize) }

@@ -245,7 +245,7 @@ class Prefs(context: Context) {
     var bambuPipEvery: Int
         get() = raw.getInt("bambu_pip_every", 10)
         set(v) = raw.edit().putInt("bambu_pip_every", v).apply()
-    /** Ecke: 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts. */
+    /** Position: 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts, 4 links mittig, 5 rechts mittig. */
     var bambuPipCorner: Int
         get() = raw.getInt("bambu_pip_corner", 1)
         set(v) = raw.edit().putInt("bambu_pip_corner", v).apply()
