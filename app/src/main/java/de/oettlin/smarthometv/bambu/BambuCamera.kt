@@ -51,6 +51,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
     private var tunnel: RtspsTunnel? = null
     @Volatile private var jpegThread: Thread? = null
     private var shownKey = ""
+    @Volatile private var lightOff = false
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -61,7 +62,9 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
 
     /** Zeigt das Bild des Druckers; ruft man es erneut mit demselben Drucker auf, läuft der Strom einfach weiter. */
     fun show(p: BambuPrinter) {
-        val key = "${p.serial}|${p.ip}|${p.rtspUrl}|${p.accessCode}"
+        lightOff = p.light == false
+        // Licht gehört dazu: der P3C sendet bei ausgeschaltetem Kammerlicht keine Bilder, beim Einschalten neu versuchen
+        val key = "${p.serial}|${p.ip}|${p.rtspUrl}|${p.accessCode}|${p.light}"
         if (key == shownKey) return
         release(); shownKey = key
         when {
@@ -69,7 +72,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
             p.accessCode.isBlank() -> text("Zugangscode fehlt")
             p.jpegCamera -> startJpeg(p.ip, p.accessCode)
             p.rtspUrl == "disable" -> text("Am Drucker „LAN Only Liveview“ einschalten\n(meist unter Einstellungen → Netzwerk, beim LAN-Modus;\nden LAN-Modus selbst nicht einschalten)")
-            else -> startRtsps(p.ip, p.accessCode)
+            else -> startRtsps(p.ip, p.accessCode, p.rtspUrl)
         }
     }
 
@@ -113,11 +116,37 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    private fun startRtsps(ip: String, code: String) {
+    private fun startRtsps(ip: String, code: String, reported: String?) {
         image.visibility = GONE; player.visibility = VISIBLE
         text("Verbinde mit der Kamera …")
-        val tun = RtspsTunnel(ip, 322).also { tunnel = it }
-        val uri = "rtsp://bblp:${android.net.Uri.encode(code)}@127.0.0.1:${tun.port}/streaming/live/1"
+        // Die Anmeldung (Digest, LIVE555) macht der Tunnel: die des Players kam beim Drucker nicht an (401)
+        // Pfad wie vom Drucker gemeldet (ipcam.rtsp_url), sonst der übliche
+        val path = reported?.takeIf { it.startsWith("rtsp") }?.let { android.net.Uri.parse(it).path }?.takeIf { it.length > 1 } ?: "/streaming/live/1"
+        Log.i(TAG, "RTSPS gemeldet: ${reported?.replace(Regex("//[^@/]*@"), "//")} → Pfad $path")
+        val key = shownKey
+        Thread {
+            // Der Drucker nennt SPS/PPS nicht in der Beschreibung (fmtp fehlt), der Player braucht sie aber:
+            // einmal kurz aus dem Videostrom lesen und merken.
+            // Ohne Kammerlicht (oder im Leerlauf) schickt der Drucker nach PLAY keine Daten: dann Hinweis und
+            // alle 10 s erneut versuchen, solange die Ansicht offen ist.
+            var fmtp = fmtpCache["$ip$path"]
+            while (fmtp == null && shownKey == key) {
+                fmtp = runCatching { RtspProbe.fmtp(ip, 322, "bblp", code, path, waitMs = 8_000) }
+                    .onFailure { Log.w(TAG, "Vorabfrage", it) }.getOrNull()?.also { fmtpCache["$ip$path"] = it }
+                Log.i(TAG, "fmtp: ${fmtp ?: "keine"}")
+                if (fmtp == null) {
+                    text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Die Kamera sendet gerade kein Bild")
+                    try { Thread.sleep(10_000) } catch (_: InterruptedException) { return@Thread }
+                }
+            }
+            if (fmtp != null) main.post { if (shownKey == key) playRtsps(ip, code, path, fmtp) }
+        }.start()
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun playRtsps(ip: String, code: String, path: String, fmtp: String?) {
+        val tun = RtspsTunnel(ip, 322, "bblp", code, fmtp) { text("Zugangscode passt nicht") }.also { tunnel = it }
+        val uri = "rtsp://127.0.0.1:${tun.port}$path"
         val source = RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(uri))
         exo = ExoPlayer.Builder(context).build().also { p ->
             player.player = p
@@ -126,7 +155,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
                 override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) text(null) }
                 override fun onPlayerError(error: PlaybackException) {
                     Log.w(TAG, "RTSPS", error)
-                    text("Kamera nicht erreichbar")
+                    if (tunnel?.authFailed != true) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Kamera nicht erreichbar")
                     // Nach kurzer Pause erneut versuchen
                     main.postDelayed({ if (exo === p) { p.prepare(); p.play() } }, 8_000)
                 }
@@ -145,14 +174,31 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
 
     override fun onDetachedFromWindow() { release(); super.onDetachedFromWindow() }
 
-    companion object { private const val TAG = "BambuKamera" }
+    companion object {
+        private const val TAG = "BambuKamera"
+        private val fmtpCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    }
 }
 
-/** Lokaler Tunnel: nimmt RTSP ohne TLS auf 127.0.0.1 an und leitet es per TLS an den Drucker weiter. */
-class RtspsTunnel(private val host: String, private val remotePort: Int) {
+/**
+ * Lokaler Tunnel: nimmt RTSP ohne TLS auf 127.0.0.1 an und leitet es per TLS an den Drucker weiter.
+ * Er meldet sich selbst an: auf 401 (Digest) schickt er dieselbe Anfrage mit Anmeldung erneut und hängt sie
+ * danach an jede Anfrage. Binäre Daten ($-Rahmen) laufen unverändert durch.
+ */
+class RtspsTunnel(
+    private val host: String,
+    private val remotePort: Int,
+    private val user: String,
+    private val password: String,
+    /** Fehlende fmtp-Zeile für die Videospur („<pt> …“), aus [RtspProbe]. */
+    private val fmtp: String?,
+    private val onAuthFailed: () -> Unit,
+) {
     private val server = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
     val port: Int = server.localPort
     @Volatile private var closed = false
+    @Volatile var authFailed = false
+        private set
     private val open = java.util.Collections.synchronizedList(ArrayList<Socket>())
 
     init {
@@ -160,35 +206,232 @@ class RtspsTunnel(private val host: String, private val remotePort: Int) {
             while (!closed) {
                 val local = runCatching { server.accept() }.getOrNull() ?: break
                 open += local
-                Thread {
-                    try {
-                        val raw = Socket().apply { connect(InetSocketAddress(host, remotePort), 8000) }
-                        val remote = MiniMqtt.insecureFactory().createSocket(raw, host, remotePort, true) as SSLSocket
-                        open += remote
-                        remote.startHandshake()
-                        val a = Thread { pipe(local.getInputStream(), remote.getOutputStream()) }
-                        a.start()
-                        pipe(remote.getInputStream(), local.getOutputStream())
-                        a.join(1000)
-                    } catch (e: Exception) {
-                        Log.w("BambuKamera", "Tunnel", e)
-                    } finally { runCatching { local.close() } }
-                }.start()
+                Thread { session(local) }.start()
             }
         }.apply { isDaemon = true }.start()
     }
 
-    private fun pipe(i: InputStream, o: OutputStream) {
-        val buf = ByteArray(16 * 1024)
+    private fun session(local: Socket) {
         try {
-            while (true) { val n = i.read(buf); if (n < 0) break; o.write(buf, 0, n); o.flush() }
-        } catch (_: Exception) {
-        } finally { runCatching { o.close() } }
+            val raw = Socket().apply { connect(InetSocketAddress(host, remotePort), 8000) }
+            val remote = MiniMqtt.insecureFactory().createSocket(raw, host, remotePort, true) as SSLSocket
+            open += remote
+            remote.startHandshake()
+            val toServer = remote.getOutputStream()
+            val toClient = local.getOutputStream()
+            val pending = java.util.concurrent.ConcurrentHashMap<String, RtspMsg>()
+            val retried = java.util.Collections.synchronizedSet(HashSet<String>())
+            var realm = ""; var nonce = ""
+
+            val localBase = "rtsp://127.0.0.1:$port"
+            val realBase = "rtsps://$host:$remotePort"
+            fun withAuth(m: RtspMsg): ByteArray {
+                // Adresse des Tunnels in die echte des Druckers umschreiben (LIVE555 findet den Strom sonst nicht: 404)
+                val lines = m.head.replace(localBase, realBase).split("\r\n").filter { it.isNotEmpty() && !it.startsWith("Authorization:", true) }.toMutableList()
+                if (nonce.isNotEmpty()) {
+                    val (method, uri) = lines[0].split(' ').let { it[0] to it[1] }
+                    fun md5(x: String) = java.security.MessageDigest.getInstance("MD5").digest(x.toByteArray()).joinToString("") { "%02x".format(it) }
+                    val resp = md5(md5("$user:$realm:$password") + ":$nonce:" + md5("$method:$uri"))
+                    lines += "Authorization: Digest username=\"$user\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\", response=\"$resp\""
+                }
+                return (lines.joinToString("\r\n") + "\r\n\r\n").toByteArray() + m.body
+            }
+            fun sendServer(b: ByteArray) = synchronized(toServer) { toServer.write(b); toServer.flush() }
+
+            val up = Thread {
+                try {
+                    val i = DataInputStream(local.getInputStream().buffered())
+                    while (true) {
+                        val m = readRtspMsg(i) { frame -> sendServer(frame) } ?: break
+                        m.header("CSeq")?.let { pending[it] = m }
+                        sendServer(withAuth(m))
+                    }
+                } catch (_: Exception) {
+                } finally { runCatching { remote.close() } }
+            }
+            up.start()
+            val i = DataInputStream(remote.getInputStream().buffered())
+            while (true) {
+                val m = readRtspMsg(i) { frame -> synchronized(toClient) { toClient.write(frame); toClient.flush() } } ?: break
+                val cseq = m.header("CSeq")
+                if (m.firstLine.contains(" 401 ") && cseq != null) {
+                    val auth = m.header("WWW-Authenticate").orEmpty()
+                    realm = Regex("realm=\"([^\"]*)\"").find(auth)?.groupValues?.get(1) ?: realm
+                    nonce = Regex("nonce=\"([^\"]*)\"").find(auth)?.groupValues?.get(1) ?: nonce
+                    val req = pending[cseq]
+                    if (req != null && retried.add(cseq)) { sendServer(withAuth(req)); continue }
+                    authFailed = true; onAuthFailed()
+                }
+                cseq?.let { pending.remove(it) }
+                var head = m.head; var body = m.body
+                if (m.header("Content-Type")?.contains("sdp", true) == true) {
+                    // Bambu (LIVE555) schreibt das Datum in „i=“ mit eigenem Zeilenumbruch: der Player bricht daran ab.
+                    // Zeilen vereinheitlichen, leere und „i=“-Zeilen weglassen, Länge anpassen.
+                    var lines = String(body).split(Regex("\r?\n|\r")).filter { it.isNotBlank() && !it.startsWith("i=") }
+                    if (fmtp != null && lines.none { it.startsWith("a=fmtp:") }) {
+                        val at = lines.indexOfFirst { it.startsWith("a=rtpmap:") }
+                        lines = if (at >= 0) lines.take(at + 1) + "a=fmtp:$fmtp" + lines.drop(at + 1) else lines + "a=fmtp:$fmtp"
+                    }
+                    Log.i("BambuKamera", "SDP: " + lines.joinToString(" | "))
+                    val sdp = lines.joinToString("\r\n", postfix = "\r\n")
+                    body = sdp.toByteArray()
+                    head = head.replace(Regex("(?im)^Content-Length:.*$"), "Content-Length: ${body.size}")
+                }
+                synchronized(toClient) { toClient.write((head + "\r\n\r\n").toByteArray() + body); toClient.flush() }
+            }
+            up.join(1000)
+        } catch (e: Exception) {
+            Log.w("BambuKamera", "Tunnel", e)
+        } finally { runCatching { local.close() } }
     }
 
     fun close() {
         closed = true
         runCatching { server.close() }
         synchronized(open) { open.forEach { runCatching { it.close() } }; open.clear() }
+    }
+}
+
+internal class RtspMsg(val head: String, val body: ByteArray) {
+    val firstLine get() = head.substringBefore("\r\n")
+    fun header(name: String) = head.split("\r\n").firstOrNull { it.startsWith("$name:", true) }?.substringAfter(':')?.trim()
+}
+
+
+/** Liest eine RTSP-Nachricht; binäre $-Rahmen gibt es direkt an [onFrame] weiter. null am Ende. */
+internal fun readRtspMsg(i: DataInputStream, onFrame: (ByteArray) -> Unit): RtspMsg? {
+    while (true) {
+        val first = i.read()
+        if (first < 0) return null
+        if (first == '$'.code) {
+            val ch = i.readUnsignedByte(); val len = i.readUnsignedShort()
+            val data = ByteArray(len); i.readFully(data)
+            onFrame(byteArrayOf('$'.code.toByte(), ch.toByte(), (len shr 8).toByte(), len.toByte()) + data)
+            continue
+        }
+        val sb = StringBuilder().append(first.toChar())
+        while (!sb.endsWith("\r\n\r\n")) { val c = i.read(); if (c < 0) return null; sb.append(c.toChar()) }
+        val head = sb.substring(0, sb.length - 4)
+        val len = Regex("(?im)^Content-Length:\\s*(\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+        val body = ByteArray(len); i.readFully(body)
+        return RtspMsg(head, body)
+    }
+}
+
+
+/** Digest-Antwort für RTSP (LIVE555 ohne qop). */
+internal fun rtspDigest(user: String, realm: String, password: String, nonce: String, method: String, uri: String): String {
+    fun md5(x: String) = java.security.MessageDigest.getInstance("MD5").digest(x.toByteArray()).joinToString("") { "%02x".format(it) }
+    val resp = md5(md5("$user:$realm:$password") + ":$nonce:" + md5("$method:$uri"))
+    return "Digest username=\"$user\", realm=\"$realm\", nonce=\"$nonce\", uri=\"$uri\", response=\"$resp\""
+}
+
+/**
+ * Kurze eigene RTSP-Sitzung, um SPS/PPS (H.264) bzw. VPS/SPS/PPS (H.265) aus den ersten Videopaketen zu lesen.
+ * Ergebnis ist der Inhalt einer fmtp-Zeile („96 packetization-mode=1;sprop-parameter-sets=…“).
+ */
+object RtspProbe {
+    fun fmtp(host: String, port: Int, user: String, password: String, path: String,
+             log: (String) -> Unit = {}, waitMs: Long = 12_000, range: Boolean = true): String? {
+        val raw = Socket().apply { connect(InetSocketAddress(host, port), 8000) }
+        val s = MiniMqtt.insecureFactory().createSocket(raw, host, port, true) as SSLSocket
+        s.use { sock ->
+            sock.soTimeout = 15_000
+            sock.startHandshake()
+            log("TLS ok (${sock.session.protocol})")
+            val out = sock.getOutputStream()
+            val inp = DataInputStream(sock.getInputStream().buffered())
+            val base = "rtsps://$host:$port$path"
+            var cseq = 1; var realm = ""; var nonce = ""; var session: String? = null
+            fun request(method: String, uri: String, extra: List<String>): RtspMsg {
+                repeat(2) {
+                    val lines = mutableListOf("$method $uri RTSP/1.0", "CSeq: ${cseq++}", "User-Agent: SmarthomeTV")
+                    lines += extra
+                    session?.let { lines += "Session: $it" }
+                    if (nonce.isNotEmpty()) lines += "Authorization: " + rtspDigest(user, realm, password, nonce, method, uri)
+                    out.write((lines.joinToString("\r\n") + "\r\n\r\n").toByteArray()); out.flush()
+                    val r = readRtspMsg(inp) {} ?: throw java.io.IOException("getrennt")
+                    log("$method $uri → ${r.firstLine}" + (r.header("Session")?.let { " Session=$it" } ?: "") + (r.header("Transport")?.let { " Transport=$it" } ?: "") + (r.header("Content-Base")?.let { " Base=$it" } ?: ""))
+                    if (r.firstLine.contains(" 401 ")) {
+                        val a = r.header("WWW-Authenticate").orEmpty()
+                        realm = Regex("realm=\"([^\"]*)\"").find(a)?.groupValues?.get(1) ?: realm
+                        nonce = Regex("nonce=\"([^\"]*)\"").find(a)?.groupValues?.get(1) ?: nonce
+                        return@repeat
+                    }
+                    if (!r.firstLine.contains(" 200 ")) throw java.io.IOException("$method: ${r.firstLine}")
+                    return r
+                }
+                throw java.io.IOException("$method: Anmeldung abgelehnt")
+            }
+            val desc = request("DESCRIBE", base, listOf("Accept: application/sdp"))
+            val sdp = String(desc.body).split(Regex("\r?\n|\r")).map { it.trim() }
+            val mIdx = sdp.indexOfFirst { it.startsWith("m=video") }
+            if (mIdx < 0) return null
+            val pt = sdp[mIdx].split(' ').getOrNull(3) ?: return null
+            val media = sdp.drop(mIdx + 1).takeWhile { !it.startsWith("m=") }
+            val codec = media.firstOrNull { it.startsWith("a=rtpmap:$pt") }?.substringAfter(' ')?.substringBefore('/')?.uppercase() ?: "H264"
+            val control = media.firstOrNull { it.startsWith("a=control:") }?.substringAfter("a=control:")
+            val contentBase = desc.header("Content-Base")?.trimEnd('/') ?: base
+            val track = when { control == null || control == "*" -> contentBase; control.startsWith("rtsp") -> control; else -> "$contentBase/$control" }
+            val setup = request("SETUP", track, listOf("Transport: RTP/AVP/TCP;unicast;interleaved=0-1"))
+            session = setup.header("Session")?.substringBefore(';')
+            request("PLAY", contentBase, if (range) listOf("Range: npt=0.000-") else emptyList())
+            sock.soTimeout = 5_000
+
+            val h265 = codec.contains("265") || codec.contains("HEVC")
+            var vps: ByteArray? = null; var sps: ByteArray? = null; var pps: ByteArray? = null
+            fun nal(n: ByteArray) {
+                if (n.isEmpty()) return
+                if (h265) when ((n[0].toInt() shr 1) and 0x3F) { 32 -> vps = n; 33 -> sps = n; 34 -> pps = n }
+                else when (n[0].toInt() and 0x1F) { 7 -> sps = n; 8 -> pps = n }
+            }
+            val end = System.currentTimeMillis() + waitMs
+            val seen = java.util.TreeMap<Int, Int>(); var packets = 0; var bytes = 0L
+            fun count(n: ByteArray) { if (n.isNotEmpty()) { val t = if (h265) (n[0].toInt() shr 1) and 0x3F else n[0].toInt() and 0x1F; seen[t] = (seen[t] ?: 0) + 1 } }
+            try {
+            while (System.currentTimeMillis() < end && (sps == null || pps == null || (h265 && vps == null))) {
+                val first = try { inp.read() } catch (e: java.net.SocketTimeoutException) {
+                    log("   ${(System.currentTimeMillis() - (end - waitMs)) / 1000} s: noch keine Daten, sende GET_PARAMETER")
+                    out.write("GET_PARAMETER $contentBase RTSP/1.0\r\nCSeq: ${cseq++}\r\nSession: $session\r\n${if (nonce.isNotEmpty()) "Authorization: " + rtspDigest(user, realm, password, nonce, "GET_PARAMETER", contentBase) + "\r\n" else ""}\r\n".toByteArray()); out.flush()
+                    continue
+                }
+                if (first < 0) { log("Verbindung vom Drucker beendet"); break }
+                if (first != '$'.code) { readRtspMsg(inp) {}?.let { log("Nachricht während Strom: ${it.firstLine}") } ; continue }
+                val ch = inp.readUnsignedByte(); val len = inp.readUnsignedShort()
+                val pkt = ByteArray(len); inp.readFully(pkt)
+                packets++; bytes += len
+                if (ch == 0 && len > 12) { val cc = pkt[0].toInt() and 0x0F; val o = 12 + cc * 4; if (o < len) {
+                    val b0 = pkt[o].toInt()
+                    if (!h265 && (b0 and 0x1F) == 28 && o + 1 < len) seen[100 + (pkt[o + 1].toInt() and 0x1F)] = (seen[100 + (pkt[o + 1].toInt() and 0x1F)] ?: 0) + 1 else count(pkt.copyOfRange(o, minOf(len, o + 2)))
+                } }
+                if (ch != 0 || len < 13) continue
+                val cc = pkt[0].toInt() and 0x0F
+                var off = 12 + cc * 4
+                if (pkt[0].toInt() and 0x10 != 0 && off + 4 <= len) off += 4 + 4 * (((pkt[off + 2].toInt() and 0xFF) shl 8) or (pkt[off + 3].toInt() and 0xFF))
+                if (off >= len) continue
+                val pl = pkt.copyOfRange(off, len)
+                if (h265) {
+                    when ((pl[0].toInt() shr 1) and 0x3F) {
+                        48 -> { var o = 2; while (o + 2 <= pl.size) { val n = ((pl[o].toInt() and 0xFF) shl 8) or (pl[o + 1].toInt() and 0xFF); o += 2; if (o + n > pl.size) break; nal(pl.copyOfRange(o, o + n)); o += n } }
+                        49 -> Unit
+                        else -> nal(pl)
+                    }
+                } else {
+                    when (pl[0].toInt() and 0x1F) {
+                        24 -> { var o = 1; while (o + 2 <= pl.size) { val n = ((pl[o].toInt() and 0xFF) shl 8) or (pl[o + 1].toInt() and 0xFF); o += 2; if (o + n > pl.size) break; nal(pl.copyOfRange(o, o + n)); o += n } }
+                        28 -> Unit
+                        else -> nal(pl)
+                    }
+                }
+            }
+            } catch (e: java.net.SocketTimeoutException) { log("Timeout: 5 s keine Daten ($packets Pakete)") }
+            log("Strom: $packets Pakete, $bytes Bytes, NAL-Typen ${seen.entries.joinToString { (k, v) -> (if (k >= 100) "FU-A(${k - 100})" else "$k") + "×$v" }}")
+            runCatching { out.write("TEARDOWN $contentBase RTSP/1.0\r\nCSeq: ${cseq++}\r\nSession: $session\r\n\r\n".toByteArray()); out.flush() }
+            fun b64(b: ByteArray?) = b?.let { android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP) }
+            Log.i("BambuKamera", "Vorabfrage: $codec pt=$pt sps=${sps?.size} pps=${pps?.size} vps=${vps?.size}")
+            if (sps == null || pps == null) return null
+            return if (h265) "$pt sprop-vps=${b64(vps)};sprop-sps=${b64(sps)};sprop-pps=${b64(pps)}"
+            else "$pt packetization-mode=1;sprop-parameter-sets=${b64(sps)},${b64(pps)}"
+        }
     }
 }

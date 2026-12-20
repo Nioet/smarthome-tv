@@ -95,6 +95,9 @@ class BambuController(private val prefs: Prefs, private val scope: CoroutineScop
     private var job: Job? = null
     @Volatile private var mqtt: MiniMqtt? = null
     private val merged = HashMap<String, JSONObject>()
+    /** Für den Selbsttest: Teil der letzten Meldung (ohne Zugangsdaten). */
+    fun debugReport(serial: String, key: String): String? = merged[serial]?.opt(key)?.toString()
+    fun debugKeys(serial: String): String = merged[serial]?.keys()?.asSequence()?.sorted()?.joinToString(",") ?: ""
     private var tfaKey = ""
     private var seq = 1000
 

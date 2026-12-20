@@ -64,8 +64,20 @@ fun BambuTile(p: BambuPrinter, onClick: () -> Unit) {
 fun BambuDialog(app: App, p: BambuPrinter, onDismiss: () -> Unit) {
     val s by app.bambu.state.collectAsStateWithLifecycle()
     var confirmStop by remember { mutableStateOf(false) }
+    var lightTouched by remember { mutableStateOf(false) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
+    // Die Kamera liefert nur bei eingeschaltetem Kammerlicht ein Bild: beim Öffnen einschalten, beim Schließen
+    // wieder aus – aber nur, wenn wir es selbst eingeschaltet haben und es niemand umgeschaltet hat.
+    val serial = p.serial
+    androidx.compose.runtime.DisposableEffect(serial) {
+        val turnedOn = p.light == false && p.ip != null
+        if (turnedOn) app.bambu.setLight(p, true)
+        onDispose {
+            val now = app.bambu.state.value.printers.firstOrNull { it.serial == serial }
+            if (turnedOn && now != null && now.light == true && !lightTouched) app.bambu.setLight(now, false)
+        }
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(Modifier.background(BS.Panel, RoundedCornerShape(28.dp)).padding(28.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             // Kamera links, 16:9
@@ -88,7 +100,7 @@ fun BambuDialog(app: App, p: BambuPrinter, onDismiss: () -> Unit) {
                         p.paused -> ChipButton("Fortsetzen", selected = true, modifier = Modifier.focusRequester(first)) { app.bambu.resume(p) }
                     }
                     ChipButton(if (p.light == true) "Licht aus" else "Licht an",
-                        modifier = if (!p.active) Modifier.focusRequester(first) else Modifier) { app.bambu.setLight(p, p.light != true) }
+                        modifier = if (!p.active) Modifier.focusRequester(first) else Modifier) { lightTouched = true; app.bambu.setLight(p, p.light != true) }
                 }
                 if (p.active) {
                     if (!confirmStop) ChipButton("Druck abbrechen …") { confirmStop = true }
