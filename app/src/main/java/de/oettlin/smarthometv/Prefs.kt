@@ -215,6 +215,44 @@ class Prefs(context: Context) {
         get() = raw.getString("sonoff_appsecret", "") ?: ""
         set(v) = raw.edit().putString("sonoff_appsecret", v.trim()).apply()
 
+    // Bambu Lab (Cloud-Konto; Kamera und notfalls Befehle direkt im Heimnetz)
+    var bambuEnabled: Boolean
+        get() = raw.getBoolean("bambu_enabled", false)
+        set(v) = raw.edit().putBoolean("bambu_enabled", v).apply()
+    var bambuEmail: String
+        get() = raw.getString("bambu_email", "") ?: ""
+        set(v) = raw.edit().putString("bambu_email", v.trim()).apply()
+    var bambuToken: String
+        get() = raw.getString("bambu_token", "") ?: ""
+        set(v) = raw.edit().putString("bambu_token", v).apply()
+    var bambuUid: String
+        get() = raw.getString("bambu_uid", "") ?: ""
+        set(v) = raw.edit().putString("bambu_uid", v).apply()
+    var bambuChina: Boolean
+        get() = raw.getBoolean("bambu_china", false)
+        set(v) = raw.edit().putBoolean("bambu_china", v).apply()
+    /** Zuletzt gemeldete IP je Drucker (JSON Seriennummer → IP). */
+    var bambuIps: String
+        get() = raw.getString("bambu_ips", "") ?: ""
+        set(v) = raw.edit().putString("bambu_ips", v).apply()
+    var bambuHomeKit: Boolean
+        get() = raw.getBoolean("bambu_homekit", false)
+        set(v) = raw.edit().putBoolean("bambu_homekit", v).apply()
+    /** Bild-in-Bild über anderen Apps: "off", "print" (während des Drucks immer), "interval" (alle [bambuPipEvery] Minuten kurz). */
+    var bambuPip: String
+        get() = raw.getString("bambu_pip", "off") ?: "off"
+        set(v) = raw.edit().putString("bambu_pip", v).apply()
+    var bambuPipEvery: Int
+        get() = raw.getInt("bambu_pip_every", 10)
+        set(v) = raw.edit().putInt("bambu_pip_every", v).apply()
+    /** Ecke: 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts. */
+    var bambuPipCorner: Int
+        get() = raw.getInt("bambu_pip_corner", 1)
+        set(v) = raw.edit().putInt("bambu_pip_corner", v).apply()
+    var bambuPipCamera: Boolean
+        get() = raw.getBoolean("bambu_pip_camera", true)
+        set(v) = raw.edit().putBoolean("bambu_pip_camera", v).apply()
+
     // Roborock (Cloud der Roborock-App, Anmeldung per E-Mail-Code)
     var roborockEnabled: Boolean
         get() = raw.getBoolean("roborock_enabled", false)

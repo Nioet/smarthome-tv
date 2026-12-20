@@ -57,6 +57,8 @@ sealed interface TileEffect {
     data class Flow(val watts: Float) : TileEffect
     /** Luft bewegt sich (Ventilator, Luftentfeuchter läuft). */
     data object Air : TileEffect
+    /** Druckfortschritt [level] 0..1 als Füllung von links; [running] lässt einen Schimmer laufen. */
+    data class Progress(val level: Float, val running: Boolean) : TileEffect
     /** Rollladen: [closed] 0..1 von oben zu; [moving] Lamellen laufen. */
     data class Blinds(val closed: Float, val moving: Boolean = false) : TileEffect
 }
@@ -74,6 +76,7 @@ fun TileEffectLayer(effect: TileEffect, modifier0: Modifier = Modifier) {
         is TileEffect.Flow -> FlowEffect(effect, modifier)
         TileEffect.Air -> AirEffect(modifier)
         is TileEffect.Blinds -> BlindsEffect(effect, modifier)
+        is TileEffect.Progress -> ProgressEffect(effect, modifier)
     }
 }
 
@@ -116,6 +119,23 @@ private fun LightEffect(e: TileEffect.Light, modifier: Modifier) {
         val c = Offset(24.dp.toPx(), 24.dp.toPx())
         val r = size.width * (0.55f + 0.45f * lv) * breathe
         drawCircle(Brush.radialGradient(listOf(e.color.copy(alpha = 0.35f + 0.5f * lv), e.color.copy(alpha = 0.12f * lv), Color.Transparent), c, r), r, c)
+    }
+}
+
+@Composable
+private fun ProgressEffect(e: TileEffect.Progress, modifier: Modifier) {
+    val pState = if (e.running) loop(2600, "progress") else ZERO
+    Canvas(modifier) {
+        val w = size.width * e.level.coerceIn(0f, 1f)
+        if (w <= 0f) return@Canvas
+        drawRect(Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.20f), Color.White.copy(alpha = 0.08f))), size = androidx.compose.ui.geometry.Size(w, size.height))
+        if (e.running) {
+            // Schimmer läuft über den gedruckten Teil
+            val x = -w * 0.4f + pState.value * w * 1.4f
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.16f), Color.Transparent), x, x + w * 0.4f),
+                size = androidx.compose.ui.geometry.Size(w, size.height))
+        }
+        drawLine(Color.White.copy(alpha = 0.55f), Offset(w, 0f), Offset(w, size.height), 2.dp.toPx())
     }
 }
 

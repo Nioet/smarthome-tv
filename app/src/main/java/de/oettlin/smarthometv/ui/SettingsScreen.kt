@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Autorenew
 import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Home
@@ -115,6 +116,11 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     var editRoom by remember { mutableStateOf<String?>(null) }
     var roomMsg by remember { mutableStateOf("") }
     var roboCode by remember { mutableStateOf("") }
+    var bambuPw by remember { mutableStateOf("") }
+    var bambuCode by remember { mutableStateOf("") }
+    val bambu by app.bambu.state.collectAsStateWithLifecycle()
+    var overlayOk by remember { mutableStateOf(android.provider.Settings.canDrawOverlays(context)) }
+    var overlayMsg by remember { mutableStateOf("") }
 
     var ip by remember { mutableStateOf(prefs.comfeeIp) }
     var id by remember { mutableStateOf(prefs.comfeeId) }
@@ -211,6 +217,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", rowMod("hc")) { lastPage = "hc"; page = "hc" }
                 PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", rowMod("tibber")) { lastPage = "tibber"; page = "tibber" }
                 PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", rowMod("anker")) { lastPage = "anker"; page = "anker" }
+                PageRow("Bambu Lab", if (modules.bambu) (if (bambu.loggedIn) "${bambu.printers.size} Drucker" else "Nicht angemeldet") else "Aus", rowMod("bambu")) { lastPage = "bambu"; page = "bambu" }
                 PageRow("Roborock", if (modules.roborock) (if (robo.loggedIn) "${robo.devices.size} Geräte" else "Nicht angemeldet") else "Aus", rowMod("roborock")) { lastPage = "roborock"; page = "roborock" }
                 Header("Apple Home")
                 PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", rowMod("homekit")) { lastPage = "homekit"; page = "homekit" }
@@ -391,6 +398,70 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Liest den AirGuard über die eWeLink-Cloud (Abfrage alle 2 Minuten). Dafür unter dev.ewelink.cc kostenlos ein Entwicklerkonto anlegen, eine App erstellen und AppID und AppSecret hier eintragen. Der AirGuard hat keinen lokalen eWeLink-Modus. Experimentell: die Feldnamen der Messwerte sind nicht dokumentiert.")
                 Note(sonoff.rawKeys.ifBlank { null }?.let { "Felder: $it" })
                 Note(sonoff.error?.takeIf { sonoff.devices.isNotEmpty() }?.let { "Letzter Fehler: $it" }, warn = true)
+            }
+            }
+
+            if (page == "bambu") {
+            ToggleRow("Bambu Lab nutzen", modules.bambu) { prefs.bambuEnabled = it; app.applyModules() }
+            if (modules.bambu) {
+                HomeKitRow(modules.homekit, prefs.bambuHomeKit, "In Apple Home zeigen („druckt“, „fertig“, Fortschritt)") { prefs.bambuHomeKit = it }
+                if (!bambu.loggedIn) {
+                    EditRow("E-Mail (Bambu-Konto)", prefs.bambuEmail) { prefs.bambuEmail = it }
+                    ToggleRow("Konto in China (bambulab.cn)", prefs.bambuChina) { prefs.bambuChina = it }
+                    if (!bambu.needsCode && !bambu.needsTfa) {
+                        EditRow("Passwort", bambuPw, secret = true) { bambuPw = it }
+                        ActionRow(if (bambu.busy) "Melde an …" else "Anmelden", enabled = !bambu.busy && prefs.bambuEmail.isNotBlank() && bambuPw.isNotBlank()) {
+                            app.bambu.login(bambuPw); bambuPw = ""
+                        }
+                        ActionRow("Ohne Passwort: Code per E-Mail", enabled = !bambu.busy && prefs.bambuEmail.isNotBlank()) { app.bambu.requestCode() }
+                    } else {
+                        EditRow(if (bambu.needsTfa) "Code aus der Authenticator-App" else "Code aus der E-Mail", bambuCode) { bambuCode = it }
+                        ActionRow(if (bambu.busy) "Melde an …" else "Mit Code anmelden", enabled = !bambu.busy && bambuCode.isNotBlank()) {
+                            if (bambu.needsTfa) app.bambu.loginWithTfa(bambuCode) else app.bambu.loginWithCode(bambuCode); bambuCode = ""
+                        }
+                        if (bambu.needsCode) ActionRow("Code erneut senden", enabled = !bambu.busy) { app.bambu.requestCode() }
+                    }
+                } else {
+                    InfoRow("Verbindung", if (bambu.connected) "Bambu-Cloud verbunden" else "Verbinde …")
+                    bambu.printers.forEach { p -> InfoRow(p.name, listOf(p.model, bambuStatus(p), p.ip?.let { "im Heimnetz $it" }).filterNotNull().filter { it.isNotBlank() }.joinToString(" · ")) }
+                    ActionRow("Neu laden") { app.bambu.refreshNow() }
+
+                    // Bild-in-Bild über anderen Apps (z. B. beim Filmschauen)
+                    val pipLabel = when (prefs.bambuPip) { "print" -> "Während des Drucks immer"; "interval" -> "Alle ${prefs.bambuPipEvery} Minuten kurz"; else -> "Aus" }
+                    var pip by remember { mutableStateOf(pipLabel) }
+                    PageRow("Bild-in-Bild beim Fernsehen", pip, Modifier) {
+                        // Aus → immer → alle 5/10/15/30 Minuten → aus
+                        val order = listOf("off" to 0, "print" to 0, "interval" to 5, "interval" to 10, "interval" to 15, "interval" to 30)
+                        val cur = order.indexOfFirst { it.first == prefs.bambuPip && (it.first != "interval" || it.second == prefs.bambuPipEvery) }
+                        val next = order[(cur + 1) % order.size]
+                        prefs.bambuPip = next.first; if (next.second > 0) prefs.bambuPipEvery = next.second
+                        pip = when (next.first) { "print" -> "Während des Drucks immer"; "interval" -> "Alle ${next.second} Minuten kurz"; else -> "Aus" }
+                        de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
+                    }
+                    if (prefs.bambuPip != "off" || pip != "Aus") {
+                        val corners = listOf("Oben links", "Oben rechts", "Unten links", "Unten rechts")
+                        var corner by remember { mutableStateOf(corners[prefs.bambuPipCorner.coerceIn(0, 3)]) }
+                        PageRow("Ecke", corner, Modifier) {
+                            prefs.bambuPipCorner = (prefs.bambuPipCorner + 1) % 4; corner = corners[prefs.bambuPipCorner]
+                            de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
+                        }
+                        ToggleRow("Kamerabild im Bild-in-Bild", prefs.bambuPipCamera) { prefs.bambuPipCamera = it; de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app) }
+                        if (!overlayOk) {
+                            ActionRow("Einblenden über anderen Apps erlauben") {
+                                scope.launch {
+                                    overlayMsg = runCatching { BackgroundAccess.shell(context, "cmd appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow") }.fold({ "" }, { "Nicht möglich: ${it.message}" })
+                                    overlayOk = android.provider.Settings.canDrawOverlays(context)
+                                    if (overlayOk) de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
+                                }
+                            }
+                            Note(overlayMsg.ifBlank { "Für das Bild-in-Bild braucht die App das Recht, über anderen Apps einzublenden." }, warn = overlayMsg.isNotBlank())
+                        }
+                        ActionRow("Bild-in-Bild jetzt 20 s zeigen", enabled = overlayOk && bambu.printers.isNotEmpty()) { de.oettlin.smarthometv.bambu.PrinterOverlay.preview(app) }
+                    }
+                    ActionRow("Abmelden") { app.bambu.logout() }
+                }
+                Note("Über das Bambu-Konto (wie Bambu Handy). Das Passwort wird nicht gespeichert, nur die Anmeldung (gilt etwa 3 Monate). Kamera und Bild nur, wenn der TV im selben Netz wie der Drucker ist. Bei H2D, H2S und P2S am Drucker einschalten: Einstellungen → Allgemein → LAN-Modus-Liveview. Neuere Firmware lässt Pause, Stopp und Licht von fremden Apps teils nur im Entwicklermodus zu.")
+                Note(bambu.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
             }
 
@@ -801,7 +872,7 @@ private fun RoomEditor(app: App, room: String, onRenamed: (String) -> Unit, onDo
 
 private fun pageTitle(page: String) = when (page) {
     "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
-    "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "devices" -> "Geräte"; "pin" -> "Sicherheit"
+    "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "bambu" -> "Bambu Lab"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "devices" -> "Geräte"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
 
@@ -817,6 +888,7 @@ private fun pageIcon(page: String): androidx.compose.ui.graphics.vector.ImageVec
     "tibber" -> Icons.Rounded.Bolt
     "anker" -> Icons.Rounded.SolarPower
     "roborock" -> Icons.Rounded.CleaningServices
+    "bambu" -> Icons.Rounded.Print
     "homekit" -> Icons.Rounded.Home
     "display" -> Icons.Rounded.GridView
     "rooms" -> Icons.Rounded.MeetingRoom
@@ -839,6 +911,7 @@ private fun pageDescription(page: String) = when (page) {
     "tibber" -> "Strompreis und, mit Pulse, der Verbrauch in Echtzeit."
     "anker" -> "Solar, Akku und Hausverbrauch der Anker SOLIX."
     "roborock" -> "Saugroboter von Roborock."
+    "bambu" -> "3D-Drucker von Bambu Lab: Fortschritt, Kamera, Steuern und Bild-in-Bild beim Fernsehen."
     "homekit" -> "Geräte dieser App in Apple Home zeigen."
     "display" -> "Kacheln pro Reihe auf der Startseite."
     "rooms" -> "Räume umbenennen, anordnen, ausblenden oder anlegen."

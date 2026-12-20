@@ -256,6 +256,16 @@ object BridgeCatalog {
             if (a.humidity != null) out += BHumidity("sonoff:$aid:h", "${a.name} Luftfeuchtigkeit", "Sonoff") { dev()?.humidity ?: 0.0 }
         }
 
+        // Bambu Lab: druckt, fertig, Störung (für Mitteilungen in Apple Home) und Fortschritt in Prozent
+        if (m.bambu && p.bambuHomeKit) app.bambu.state.value.printers.forEach { d ->
+            val serial = d.serial
+            fun pr() = app.bambu.state.value.printers.firstOrNull { it.serial == serial }
+            out += BOccupancy("bambu:$serial", "${d.name} druckt", "Bambu Lab") { pr()?.active == true }
+            out += BContact("bambu:$serial:done", "${d.name} fertig", "Bambu Lab") { pr()?.finished == true }
+            out += BOccupancy("bambu:$serial:err", "${d.name} Störung", "Bambu Lab") { pr()?.failed == true }
+            out += BHumidity("bambu:$serial:pct", "${d.name} Fortschritt", "Bambu Lab") { (pr()?.percent ?: 0).toDouble() }
+            out += BNumber("bambu:$serial:min", "${d.name} Restzeit (min)", "Bambu Lab") { (pr()?.remainingMin ?: 0).toDouble() }
+        }
         // Roborock: alles, was die Kachel zeigt – saugt, an der Station, Störung, Akku
         if (m.roborock && p.roborockHomeKit) app.roborock.state.value.devices.forEach { d ->
             val duid = d.duid

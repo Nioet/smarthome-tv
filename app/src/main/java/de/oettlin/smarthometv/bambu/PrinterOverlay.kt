@@ -1,0 +1,144 @@
+package de.oettlin.smarthometv.bambu
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Handler
+import android.os.Looper
+import android.provider.Settings
+import android.util.Log
+import android.util.TypedValue
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.TextView
+import de.oettlin.smarthometv.App
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/**
+ * Bild-in-Bild über anderen Apps (z. B. beim Filmschauen): Kamera des Druckers, Fortschritt und Restzeit in einer Ecke.
+ *  - „print“: während eines Drucks immer sichtbar.
+ *  - „interval“: alle N Minuten für 20 s.
+ *  - In beiden Fällen kurz, wenn ein Druck fertig wird oder fehlschlägt.
+ * Solange Smarthome TV selbst vorne ist, bleibt es aus. Braucht das Recht „über anderen Apps einblenden“.
+ */
+object PrinterOverlay {
+    private const val TAG = "BambuPiP"
+    private const val SHORT_MS = 20_000L
+    private val main = Handler(Looper.getMainLooper())
+    private var job: Job? = null
+    private var view: LinearLayout? = null
+    private var camera: BambuCameraView? = null
+    private var title: TextView? = null
+    private var status: TextView? = null
+    private var bar: ProgressBar? = null
+    private var shownSerial: String? = null
+    @Volatile private var until = 0L
+    @Volatile private var forceUntil = 0L
+    @Volatile var appInFront = false
+        set(v) { field = v; tick(App.instance) }
+
+    fun apply(app: App) {
+        job?.cancel(); job = null
+        main.post { hide() }   // neu aufbauen (Ecke, Kamera an/aus)
+        if (!app.prefs.bambuEnabled || app.prefs.bambuPip == "off") return
+        job = app.scope.launch {
+            var lastShort = System.currentTimeMillis()
+            var lastStates = app.bambu.state.value.printers.associate { it.serial to it.gcodeState }
+            while (true) {
+                val printers = app.bambu.state.value.printers
+                // Ende eines Drucks: kurz zeigen
+                printers.forEach { p ->
+                    val before = lastStates[p.serial]
+                    if (before != null && before != p.gcodeState && (p.finished || p.gcodeState == "FAILED")) until = System.currentTimeMillis() + 30_000
+                }
+                lastStates = printers.associate { it.serial to it.gcodeState }
+                if (app.prefs.bambuPip == "interval" && printers.any { it.active } &&
+                    System.currentTimeMillis() - lastShort > app.prefs.bambuPipEvery * 60_000L) {
+                    lastShort = System.currentTimeMillis(); until = lastShort + SHORT_MS
+                }
+                tick(app)
+                delay(2_000)
+            }
+        }
+    }
+
+    /** Zum Ausprobieren aus den Einstellungen: 20 s zeigen (auch wenn die App vorne ist). */
+    fun preview(app: App) {
+        forceUntil = System.currentTimeMillis() + SHORT_MS
+        tick(app)
+        main.postDelayed({ tick(app) }, SHORT_MS + 500)
+    }
+
+    private fun tick(app: App) {
+        val printers = app.bambu.state.value.printers
+        val now = System.currentTimeMillis()
+        val normal = app.prefs.bambuEnabled && app.prefs.bambuPip != "off" && !appInFront &&
+            (now < until || (app.prefs.bambuPip == "print" && printers.any { it.active }))
+        val want = Settings.canDrawOverlays(app) && printers.isNotEmpty() && (now < forceUntil || normal)
+        main.post { if (want) show(app) else hide() }
+    }
+
+    private fun pick(app: App): BambuPrinter? = app.bambu.state.value.printers.let { l ->
+        l.firstOrNull { it.active } ?: l.firstOrNull { it.finished || it.failed } ?: l.firstOrNull()
+    }
+
+    private fun show(app: App) {
+        val p = pick(app) ?: return
+        if (!Settings.canDrawOverlays(app)) return
+        val ctx: Context = app
+        fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
+        val wm = ctx.getSystemService(WindowManager::class.java)
+        if (view == null) {
+            val root = LinearLayout(ctx).apply {
+                orientation = LinearLayout.VERTICAL
+                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.argb(225, 20, 21, 26)) }
+                clipToOutline = true
+                setPadding(0, 0, 0, dp(10))
+            }
+            val cam = BambuCameraView(ctx)
+            root.addView(cam, LinearLayout.LayoutParams(dp(352), dp(198)))
+            val t = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 14f; setPadding(dp(14), dp(8), dp(14), 0); isSingleLine = true }
+            val s = TextView(ctx).apply { setTextColor(Color.argb(200, 255, 255, 255)); textSize = 12f; setPadding(dp(14), dp(2), dp(14), dp(6)); isSingleLine = true }
+            val b = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
+            root.addView(t); root.addView(s)
+            root.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(6)).apply { setMargins(dp(14), 0, dp(14), 0) })
+            val corner = app.prefs.bambuPipCorner
+            val lp = WindowManager.LayoutParams(
+                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END)
+                x = dp(36); y = dp(36)
+            }
+            try { wm.addView(root, lp) } catch (e: Exception) { Log.w(TAG, "Einblenden", e); return }
+            view = root; camera = cam; title = t; status = s; bar = b
+        }
+        // Kamera nur, wenn gewünscht und im selben Netz
+        val withCam = app.prefs.bambuPipCamera && p.ip != null
+        camera?.visibility = if (withCam) View.VISIBLE else View.GONE
+        if (withCam) camera?.show(p) else camera?.release()
+        shownSerial = p.serial
+        title?.text = p.name
+        status?.text = listOfNotNull(
+            de.oettlin.smarthometv.ui.bambuStatus(p),
+            p.layer?.takeIf { p.active && (p.totalLayers ?: 0) > 0 }?.let { "Schicht $it/${p.totalLayers}" },
+        ).joinToString(" · ")
+        bar?.progress = p.percent ?: 0
+        bar?.visibility = if (p.active || p.finished) View.VISIBLE else View.GONE
+    }
+
+    private fun hide() {
+        val v = view ?: return
+        camera?.release()
+        runCatching { App.instance.getSystemService(WindowManager::class.java).removeView(v) }
+        view = null; camera = null; title = null; status = null; bar = null; shownSerial = null
+    }
+}

@@ -104,6 +104,7 @@ private sealed interface Detail {
     data class Device(val haId: String) : Detail
     data class Homee(val id: Int) : Detail
     data class Robo(val duid: String) : Detail
+    data class Bambu(val serial: String) : Detail
     data class Light(val id: String) : Detail
 }
 
@@ -125,6 +126,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
     val shelly by app.shelly.state.collectAsStateWithLifecycle()
     val meross by app.meross.state.collectAsStateWithLifecycle()
     val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
+    val bambu by app.bambu.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     var detail by remember { mutableStateOf<Detail?>(null) }
@@ -143,7 +145,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             .fillMaxSize()
             .bestSeatBackground(),
     ) {
-        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, sonoff.devices.size, roomTick)
+        val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, sonoff.devices.size, bambu.printers.size, roomTick)
         // Erst zeigen, wenn alle eingeschalteten Dienste ihre ersten Daten haben (höchstens 4 s): sonst ordnet sich die Seite beim Öffnen mehrfach neu
         var timeUp by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) { delay(4_000); timeUp = true }
@@ -157,7 +159,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             (!modules.roborock || !robo.loggedIn || robo.devices.isNotEmpty() || robo.error != null) &&
             (!modules.shelly || !shelly.configured || shelly.channels.isNotEmpty() || shelly.error != null) &&
             (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null) &&
-            (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null))
+            (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null) &&
+            (!modules.bambu || !bambu.loggedIn || bambu.printers.isNotEmpty() || bambu.error != null))
         // Oben/unten kein Rand außerhalb des Scrollbereichs: sonst schneidet er die Räume 24 dp vor dem Bildschirmrand ab
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp), app.prefs, layoutKey, ready, perRow) {
         Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -206,7 +209,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                     val refs = byRoom.getValue(room)
                     key(room) {
                         Section(room, arranging, grabbed == room, Modifier.animatePlacement(arranging), onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
-                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, firstTile, onOpenSettings) { detail = it } }
+                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, firstTile, onOpenSettings) { detail = it } }
                         }
                     }
                 }
@@ -223,6 +226,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             Detail.Anker -> AnkerDialog(anker) { detail = null }
             is Detail.Device -> coffee.devices[d.haId]?.let { dev -> DeviceDialog(app, dev) { detail = null } }
             is Detail.Homee -> homee.nodes[d.id]?.let { n -> HomeeDialog(app, n) { detail = null } }
+            is Detail.Bambu -> bambu.printers.firstOrNull { it.serial == d.serial }?.let { p -> BambuDialog(app, p) { detail = null } }
             is Detail.Robo -> robo.devices.firstOrNull { it.duid == d.duid }?.let { r -> RoborockDialog(app, r) { detail = null } }
             is Detail.Light -> hue.lights[d.id]?.let { l -> LightDialog(app, l) { detail = null } }
             null -> Unit
@@ -514,7 +518,8 @@ private fun RowScope.DeviceTiles(
     hue: de.oettlin.smarthometv.hue.HueState, tibber: de.oettlin.smarthometv.tibber.TibberState,
     anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
     robo: de.oettlin.smarthometv.roborock.RoborockState, shelly: de.oettlin.smarthometv.shelly.ShellyState,
-    meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
+    meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState,
+    bambu: de.oettlin.smarthometv.bambu.BambuState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
     open: (Detail) -> Unit,
 ) {
     val kind = d.key.substringBefore(':'); val id = d.key.substringAfter(':')
@@ -539,6 +544,7 @@ private fun RowScope.DeviceTiles(
         "roborock" -> robo.devices.firstOrNull { it.duid == id }?.let { r -> RoborockTile(r) { open(Detail.Robo(r.duid)) } }
         "shelly" -> shelly.channels.firstOrNull { it.key == id }?.let { c -> ShellyTile(app, c) }
         "meross" -> meross.channels.firstOrNull { it.key == id }?.let { c -> MerossTile(app, c) }
+        "bambu" -> bambu.printers.firstOrNull { it.serial == id }?.let { p -> BambuTile(p) { open(Detail.Bambu(p.serial)) } }
         "sonoff" -> sonoff.devices.firstOrNull { it.id == id }?.let { a -> AirGuardTile(a) }
         "tibber" -> TibberTiles(tibber, { open(Detail.Tibber) }, onOpenSettings)
         "anker" -> AnkerTiles(anker, { open(Detail.Anker) }, onOpenSettings)

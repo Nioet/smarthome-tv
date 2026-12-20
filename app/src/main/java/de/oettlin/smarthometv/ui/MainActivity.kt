@@ -60,6 +60,11 @@ class MainActivity : ComponentActivity() {
     /** Background-access prompt at startup; re-evaluated in onResume after the system screen. */
     private val showBgPrompt = mutableStateOf(false)
 
+    override fun onPause() {
+        super.onPause()
+        de.oettlin.smarthometv.bambu.PrinterOverlay.appInFront = false
+    }
+
     override fun onResume() {
         super.onResume()
         // Design von Best Seat übernehmen (hell/dunkel, Glass): bei jedem Öffnen neu, falls es dort geändert wurde

@@ -6,6 +6,7 @@ import de.oettlin.smarthometv.homeconnect.HomeConnectController
 import de.oettlin.smarthometv.tibber.TibberController
 import de.oettlin.smarthometv.homee.HomeeController
 import de.oettlin.smarthometv.roborock.RoborockController
+import de.oettlin.smarthometv.bambu.BambuController
 import de.oettlin.smarthometv.shelly.ShellyController
 import de.oettlin.smarthometv.meross.MerossController
 import de.oettlin.smarthometv.sonoff.SonoffController
@@ -46,6 +47,7 @@ class App : Application() {
     lateinit var homee: HomeeController
         private set
     lateinit var roborock: RoborockController
+    lateinit var bambu: BambuController
         private set
     lateinit var shelly: ShellyController
         private set
@@ -64,14 +66,14 @@ class App : Application() {
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
                        val tibber: Boolean = false, val anker: Boolean = false,
                        val homee: Boolean = false, val roborock: Boolean = false, val shelly: Boolean = false,
-                       val meross: Boolean = false, val sonoff: Boolean = false) {
-        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff
+                       val meross: Boolean = false, val sonoff: Boolean = false, val bambu: Boolean = false) {
+        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff || bambu
     }
     lateinit var modules: MutableStateFlow<Modules>
         private set
 
     private fun readModules() = Modules(prefs.comfeeEnabled, prefs.hueEnabled, prefs.hcEnabled, prefs.homekitEnabled,
-        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled)
+        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled, prefs.bambuEnabled)
 
     /** Nach dem Ein- oder Ausschalten einer Funktion alles neu ausrichten. */
     fun applyModules() {
@@ -86,6 +88,8 @@ class App : Application() {
         shelly.applyEnabled()
         meross.applyEnabled()
         sonoff.applyEnabled()
+        bambu.applyEnabled()
+        de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)
         BridgeService.restart(this)
     }
 
@@ -102,6 +106,7 @@ class App : Application() {
         updater = Updater(this, prefs, scope)
         homee = HomeeController(prefs, scope)
         roborock = RoborockController(prefs, scope)
+        bambu = BambuController(prefs, scope)
         shelly = ShellyController(prefs, scope)
         meross = MerossController(prefs, scope)
         sonoff = SonoffController(prefs, scope)
@@ -113,6 +118,7 @@ class App : Application() {
             if (name != null && prefs.homekitEnabled && prefs.hcHomeKit && BridgeService.current?.coffeeName != name) BridgeService.restart(this)
         }
         BridgeService.start(this)
+        de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)
         watchSummary()
         watchBridgeDevices()
     }
