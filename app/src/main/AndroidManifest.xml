@@ -83,5 +83,13 @@
         <receiver android:name=".bambu.PipToggle" android:exported="true">
             <intent-filter><action android:name="de.oettlin.smarthometv.action.TOGGLE_PIP" /></intent-filter>
         </receiver>
+        <activity android:name=".bambu.PipToggleActivity" android:exported="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" android:taskAffinity=""
+            android:excludeFromRecents="true" android:noHistory="true" android:launchMode="singleInstance">
+            <intent-filter>
+                <action android:name="de.oettlin.smarthometv.action.TOGGLE_PIP" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
 </application>
 </manifest>
