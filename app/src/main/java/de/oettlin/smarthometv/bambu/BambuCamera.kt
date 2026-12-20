@@ -68,7 +68,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
             p.ip == null -> text("Kamera nur im selben Netz wie der Drucker")
             p.accessCode.isBlank() -> text("Zugangscode fehlt")
             p.jpegCamera -> startJpeg(p.ip, p.accessCode)
-            p.rtspUrl == "disable" -> text("Am Drucker einschalten:\nEinstellungen → Allgemein → LAN-Modus-Liveview")
+            p.rtspUrl == "disable" -> text("Am Drucker „LAN Only Liveview“ einschalten\n(meist unter Einstellungen → Netzwerk, beim LAN-Modus;\nden LAN-Modus selbst nicht einschalten)")
             else -> startRtsps(p.ip, p.accessCode)
         }
     }

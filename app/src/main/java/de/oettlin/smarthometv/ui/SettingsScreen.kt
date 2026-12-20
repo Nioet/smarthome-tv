@@ -460,7 +460,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                     }
                     ActionRow("Abmelden") { app.bambu.logout() }
                 }
-                Note("Über das Bambu-Konto (wie Bambu Handy). Das Passwort wird nicht gespeichert, nur die Anmeldung (gilt etwa 3 Monate). Kamera und Bild nur, wenn der TV im selben Netz wie der Drucker ist. Bei H2D, H2S und P2S am Drucker einschalten: Einstellungen → Allgemein → LAN-Modus-Liveview. Neuere Firmware lässt Pause, Stopp und Licht von fremden Apps teils nur im Entwicklermodus zu.")
+                Note("Über das Bambu-Konto (wie Bambu Handy). Das Passwort wird nicht gespeichert, nur die Anmeldung (gilt etwa 3 Monate). Kamera und Bild nur, wenn der TV im selben Netz wie der Drucker ist. Bei H2D, H2S und P2S am Drucker „LAN Only Liveview“ einschalten (je nach Firmware unter Einstellungen → Netzwerk bei den LAN-Einstellungen); den LAN-Modus selbst nicht, sonst fehlt die Cloud. Neuere Firmware lässt Pause, Stopp und Licht von fremden Apps teils nur im Entwicklermodus zu.")
                 Note(bambu.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
             }
