@@ -435,6 +435,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         val cur = order.indexOfFirst { it.first == prefs.bambuPip && (it.first != "interval" || it.second == prefs.bambuPipEvery) }
                         val next = order[(cur + 1) % order.size]
                         prefs.bambuPip = next.first; if (next.second > 0) prefs.bambuPipEvery = next.second
+                        if (next.first != "off") prefs.bambuPipLast = next.first
                         pip = when (next.first) { "print" -> "Während des Drucks immer"; "interval" -> "Alle ${next.second} Minuten kurz"; else -> "Aus" }
                         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
                     }
@@ -443,6 +444,12 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                         var corner by remember { mutableStateOf(corners[prefs.bambuPipCorner.coerceIn(0, 3)]) }
                         PageRow("Ecke", corner, Modifier) {
                             prefs.bambuPipCorner = (prefs.bambuPipCorner + 1) % 4; corner = corners[prefs.bambuPipCorner]
+                            de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
+                        }
+                        var size by remember { mutableStateOf(prefs.bambuPipSize) }
+                        PageRow("Größe", "$size %", Modifier) {
+                            val sizes = listOf(50, 75, 100)
+                            prefs.bambuPipSize = sizes[(sizes.indexOf(prefs.bambuPipSize) + 1) % sizes.size]; size = prefs.bambuPipSize
                             de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app)
                         }
                         ToggleRow("Kamerabild im Bild-in-Bild", prefs.bambuPipCamera) { prefs.bambuPipCamera = it; de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app) }

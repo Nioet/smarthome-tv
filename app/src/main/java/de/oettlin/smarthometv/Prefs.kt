@@ -249,6 +249,14 @@ class Prefs(context: Context) {
     var bambuPipCorner: Int
         get() = raw.getInt("bambu_pip_corner", 1)
         set(v) = raw.edit().putInt("bambu_pip_corner", v).apply()
+    /** Größe in Prozent der Grundgröße (352 dp breit): 50, 75 oder 100. */
+    var bambuPipSize: Int
+        get() = raw.getInt("bambu_pip_size", 75)
+        set(v) = raw.edit().putInt("bambu_pip_size", v).apply()
+    /** Modus, den der Schalter (z. B. aus Best Seat) beim Einschalten wiederherstellt. */
+    var bambuPipLast: String
+        get() = raw.getString("bambu_pip_last", "print") ?: "print"
+        set(v) = raw.edit().putString("bambu_pip_last", v).apply()
     var bambuPipCamera: Boolean
         get() = raw.getBoolean("bambu_pip_camera", true)
         set(v) = raw.edit().putBoolean("bambu_pip_camera", v).apply()

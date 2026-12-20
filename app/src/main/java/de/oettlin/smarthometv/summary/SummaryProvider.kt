@@ -23,6 +23,15 @@ class SummaryProvider : ContentProvider() {
     override fun onCreate() = true
 
     override fun query(uri: Uri, projection: Array<String>?, selection: String?, selectionArgs: Array<String>?, sortOrder: String?): Cursor {
+        // content://de.oettlin.smarthometv.summary/pip: Zustand des Drucker-Bild-in-Bilds (für eine Kachel in Best Seat)
+        if (uri.lastPathSegment == "pip") {
+            val app = de.oettlin.smarthometv.App.instance
+            return MatrixCursor(arrayOf("on", "mode", "available")).apply {
+                addRow(arrayOf<Any>(if (app.prefs.bambuPip != "off") 1 else 0, de.oettlin.smarthometv.bambu.PrinterOverlay.modeText(app),
+                    if (app.prefs.bambuEnabled && app.bambu.state.value.printers.isNotEmpty()) 1 else 0))
+                context?.contentResolver?.let { setNotificationUri(it, uri) }
+            }
+        }
         val cursor = MatrixCursor(COLUMNS)
         val app = context?.applicationContext as? App ?: return cursor
         val now = System.currentTimeMillis()

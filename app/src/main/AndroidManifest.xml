@@ -79,5 +79,9 @@
         </receiver>
             <!-- Selbsttest der Druckerkamera, nur per adb (DUMP hat nur die Shell) -->
         <receiver android:name=".bambu.CameraCheck" android:exported="true" android:permission="android.permission.DUMP" />
+        <!-- Schalter für das Drucker-Bild-in-Bild (Kachel im Kontrollzentrum von Best Seat), siehe bambu/PipToggle -->
+        <receiver android:name=".bambu.PipToggle" android:exported="true">
+            <intent-filter><action android:name="de.oettlin.smarthometv.action.TOGGLE_PIP" /></intent-filter>
+        </receiver>
 </application>
 </manifest>

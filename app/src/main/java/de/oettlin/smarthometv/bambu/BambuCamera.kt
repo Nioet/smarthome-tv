@@ -16,8 +16,6 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.rtsp.RtspMediaSource
-import androidx.media3.ui.AspectRatioFrameLayout
-import androidx.media3.ui.PlayerView
 import java.io.DataInputStream
 import java.io.InputStream
 import java.io.OutputStream
@@ -38,11 +36,9 @@ import javax.net.ssl.SSLSocket
 @SuppressLint("ViewConstructor")
 class BambuCameraView(context: Context) : FrameLayout(context) {
     private val image = ImageView(context).apply { scaleType = ImageView.ScaleType.FIT_CENTER }
-    private val player = PlayerView(context).apply {
-        useController = false
-        resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-        setShutterBackgroundColor(Color.BLACK)
-    }
+    // TextureView statt SurfaceView: Philips zeigt eine SurfaceView im Bild-in-Bild über anderen Apps nicht an
+    // (nur im Screenshot), die TextureView wird normal ins Fenster gezeichnet. Das Feld hat schon das Kameraformat.
+    private val player = android.view.TextureView(context)
     private val label = TextView(context).apply {
         setTextColor(Color.WHITE); textSize = 13f; gravity = Gravity.CENTER; setPadding(24, 24, 24, 24)
     }
@@ -150,7 +146,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
         val uri = "rtsp://127.0.0.1:${tun.port}$path"
         val source = RtspMediaSource.Factory().setForceUseRtpTcp(true).setTimeoutMs(10_000).createMediaSource(MediaItem.fromUri(uri))
         exo = ExoPlayer.Builder(context).build().also { p ->
-            player.player = p
+            p.setVideoTextureView(player)
             p.volume = 0f
             p.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) = Unit
@@ -172,7 +168,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
     fun release() {
         shownKey = ""
         jpegThread?.interrupt(); jpegThread = null
-        exo?.release(); exo = null; player.player = null
+        exo?.release(); exo = null
         tunnel?.close(); tunnel = null
         image.setImageDrawable(null)
     }

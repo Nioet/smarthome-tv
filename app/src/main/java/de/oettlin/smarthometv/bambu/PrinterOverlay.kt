@@ -68,6 +68,21 @@ object PrinterOverlay {
         }
     }
 
+    /** Schalter von außen (Best Seat): aus ↔ zuletzt gewählter Modus. Gibt den neuen Zustand zurück. */
+    fun toggle(app: App, on: Boolean? = null): Boolean {
+        val p = app.prefs
+        val turnOn = on ?: (p.bambuPip == "off")
+        if (turnOn) { if (p.bambuPip == "off") p.bambuPip = p.bambuPipLast }
+        else { if (p.bambuPip != "off") p.bambuPipLast = p.bambuPip; p.bambuPip = "off" }
+        apply(app)
+        app.contentResolver.notifyChange(android.net.Uri.parse("content://de.oettlin.smarthometv.summary/pip"), null)
+        return turnOn
+    }
+
+    fun modeText(app: App): String = when (app.prefs.bambuPip) {
+        "print" -> "Während des Drucks"; "interval" -> "Alle ${app.prefs.bambuPipEvery} Minuten kurz"; else -> "Aus"
+    }
+
     /** Zum Ausprobieren aus den Einstellungen: 20 s zeigen (auch wenn die App vorne ist). */
     fun preview(app: App) {
         forceUntil = System.currentTimeMillis() + SHORT_MS
@@ -105,12 +120,14 @@ object PrinterOverlay {
         if (view == null) {
             val root = LinearLayout(ctx).apply {
                 orientation = LinearLayout.VERTICAL
-                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.argb(225, 20, 21, 26)) }
+                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
                 clipToOutline = true
                 setPadding(0, 0, 0, dp(10))
             }
             val cam = BambuCameraView(ctx)
-            root.addView(cam, LinearLayout.LayoutParams(dp(352), dp(226)))   // Bambu-Kamera: 1680×1080
+            // Bambu-Kamera 1680×1080; Grundgröße 352 dp breit (gut ein Drittel des Bildschirms), davon bambuPipSize %
+            val w = 352 * app.prefs.bambuPipSize.coerceIn(30, 150) / 100
+            root.addView(cam, LinearLayout.LayoutParams(dp(w), dp(w * 1080 / 1680)))
             val t = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 14f; setPadding(dp(14), dp(8), dp(14), 0); isSingleLine = true }
             val s = TextView(ctx).apply { setTextColor(Color.argb(200, 255, 255, 255)); textSize = 12f; setPadding(dp(14), dp(2), dp(14), dp(6)); isSingleLine = true }
             val b = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
@@ -120,7 +137,9 @@ object PrinterOverlay {
             val lp = WindowManager.LayoutParams(
                 WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                // Ohne FLAG_NOT_TOUCHABLE: damit begrenzt Android 12+ fremde Overlays auf 80 % Deckkraft (durchscheinend).
+                // Tasten gehen wegen NOT_FOCUSABLE weiter an die App darunter, Berührungen außerhalb wegen NOT_TOUCH_MODAL.
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END)
