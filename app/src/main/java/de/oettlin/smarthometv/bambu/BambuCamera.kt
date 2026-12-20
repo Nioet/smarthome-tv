@@ -52,6 +52,7 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
     @Volatile private var jpegThread: Thread? = null
     private var shownKey = ""
     @Volatile private var lightOff = false
+    @Volatile private var gotFrame = false
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -152,7 +153,8 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
             player.player = p
             p.volume = 0f
             p.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) text(null) }
+                override fun onPlaybackStateChanged(state: Int) = Unit
+                override fun onRenderedFirstFrame() { gotFrame = true; text(null) }
                 override fun onPlayerError(error: PlaybackException) {
                     Log.w(TAG, "RTSPS", error)
                     if (tunnel?.authFailed != true) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Kamera nicht erreichbar")
@@ -161,6 +163,9 @@ class BambuCameraView(context: Context) : FrameLayout(context) {
                 }
             })
             p.setMediaSource(source); p.prepare(); p.play()
+            // Verbindung steht, aber kein Bild (z. B. Kammerlicht aus): nach 8 s Hinweis statt leerem Feld
+            gotFrame = false
+            main.postDelayed({ if (exo === p && !gotFrame) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Die Kamera sendet gerade kein Bild") }, 8_000)
         }
     }
 

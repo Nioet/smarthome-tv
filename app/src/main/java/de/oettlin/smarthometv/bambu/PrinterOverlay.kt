@@ -71,8 +71,16 @@ object PrinterOverlay {
     /** Zum Ausprobieren aus den Einstellungen: 20 s zeigen (auch wenn die App vorne ist). */
     fun preview(app: App) {
         forceUntil = System.currentTimeMillis() + SHORT_MS
+        // Wie die Detailansicht: für die Vorschau das Kammerlicht einschalten (ohne Licht kein Bild) und danach wieder aus
+        val p = pick(app)
+        val turnedOn = p != null && p.light == false && p.ip != null && app.prefs.bambuPipCamera
+        if (turnedOn) app.bambu.setLight(p!!, true)
         tick(app)
-        main.postDelayed({ tick(app) }, SHORT_MS + 500)
+        main.postDelayed({
+            tick(app)
+            // Unabhängig vom gemeldeten Zustand ausschalten: im Leerlauf meldet der Drucker das Licht nur selten
+            if (turnedOn) app.bambu.state.value.printers.firstOrNull { it.serial == p!!.serial }?.let { app.bambu.setLight(it, false) }
+        }, SHORT_MS + 500)
     }
 
     private fun tick(app: App) {
@@ -102,7 +110,7 @@ object PrinterOverlay {
                 setPadding(0, 0, 0, dp(10))
             }
             val cam = BambuCameraView(ctx)
-            root.addView(cam, LinearLayout.LayoutParams(dp(352), dp(198)))
+            root.addView(cam, LinearLayout.LayoutParams(dp(352), dp(226)))   // Bambu-Kamera: 1680×1080
             val t = TextView(ctx).apply { setTextColor(Color.WHITE); textSize = 14f; setPadding(dp(14), dp(8), dp(14), 0); isSingleLine = true }
             val s = TextView(ctx).apply { setTextColor(Color.argb(200, 255, 255, 255)); textSize = 12f; setPadding(dp(14), dp(2), dp(14), dp(6)); isSingleLine = true }
             val b = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }

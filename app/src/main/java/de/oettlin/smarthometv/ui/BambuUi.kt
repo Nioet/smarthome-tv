@@ -75,7 +75,7 @@ fun BambuDialog(app: App, p: BambuPrinter, onDismiss: () -> Unit) {
         if (turnedOn) app.bambu.setLight(p, true)
         onDispose {
             val now = app.bambu.state.value.printers.firstOrNull { it.serial == serial }
-            if (turnedOn && now != null && now.light == true && !lightTouched) app.bambu.setLight(now, false)
+            if (turnedOn && now != null && !lightTouched) app.bambu.setLight(now, false)
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -85,7 +85,7 @@ fun BambuDialog(app: App, p: BambuPrinter, onDismiss: () -> Unit) {
                 factory = { ctx -> BambuCameraView(ctx) },
                 update = { it.show(p) },
                 onRelease = { it.release() },
-                modifier = Modifier.width(560.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)),
+                modifier = Modifier.width(560.dp).aspectRatio(1680f / 1080f).clip(RoundedCornerShape(16.dp)),
             )
             Column(Modifier.width(360.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(p.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)

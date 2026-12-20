@@ -41,6 +41,11 @@ class CameraCheck : BroadcastReceiver() {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun run(serial: String?) {
+        if (intent0?.hasExtra("set_light") == true) {
+            App.instance.bambu.state.value.printers.forEach { App.instance.bambu.setLight(it, intent0!!.getBooleanExtra("set_light", false)) }
+            log("Licht gesetzt: ${intent0!!.getBooleanExtra("set_light", false)}"); Thread.sleep(3000); return
+        }
+        if (intent0?.getBooleanExtra("pip", false) == true) { log("Bild-in-Bild-Vorschau"); PrinterOverlay.preview(App.instance); return }
         val printers = App.instance.bambu.state.value.printers.filter { serial == null || it.serial == serial }
         log("Start: ${printers.size} Drucker, Cloud verbunden=${App.instance.bambu.state.value.connected}")
         for (p in printers) {
