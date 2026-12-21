@@ -321,6 +321,13 @@ class BambuController(private val prefs: Prefs, private val scope: CoroutineScop
         val p = state.value.printers.firstOrNull { it.serial == serial } ?: return
         val updated = parse(p, all)
         if (updated.ip != null && updated.ip != p.ip) rememberIp(serial, updated.ip)
+        // Der Drucker meldet sich beim Drucken etwa jede Sekunde, meist nur mit leicht anderen Temperaturen. Jede neue
+        // Zustandsmeldung baut die Startseite neu auf (ruckelnde Animationen): Wichtiges sofort, Temperaturen höchstens alle 10 s.
+        val now = System.currentTimeMillis()
+        val important = updated.copy(nozzle = null, nozzle2 = null, bed = null, chamber = null, updated = 0) !=
+            p.copy(nozzle = null, nozzle2 = null, bed = null, chamber = null, updated = 0)
+        if (!important && now - p.updated < 10_000) return
+        if (!important && updated.copy(updated = 0) == p.copy(updated = 0)) return
         update { s -> s.copy(printers = s.printers.map { if (it.serial == serial) updated else it }) }
     }
 
