@@ -42,7 +42,7 @@ data class BambuPrinter(
     val rtspUrl: String? = null,
     val ip: String? = null,
     val updated: Long = 0,
-) {
+) : java.io.Serializable {
     val printing get() = gcodeState in setOf("RUNNING", "PREPARE", "SLICING", "INIT")
     val paused get() = gcodeState == "PAUSE"
     val active get() = printing || paused
@@ -62,7 +62,7 @@ data class BambuState(
     val printers: List<BambuPrinter> = emptyList(),
     val message: String? = null,
     val error: String? = null,
-)
+) : java.io.Serializable
 
 fun bambuStateName(p: BambuPrinter): String = when {
     !p.online && p.gcodeState == null -> "Offline"

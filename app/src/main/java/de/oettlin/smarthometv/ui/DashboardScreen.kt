@@ -1,7 +1,9 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class, androidx.compose.ui.ExperimentalComposeUiApi::class)
 
 package de.oettlin.smarthometv.ui
 
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +47,7 @@ import androidx.compose.material.icons.rounded.LocalDrink
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.Power
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
@@ -106,6 +109,7 @@ private sealed interface Detail {
     data class Robo(val duid: String) : Detail
     data class Bambu(val serial: String) : Detail
     data class Light(val id: String) : Detail
+    data class Room(val name: String, val lightIds: List<String>) : Detail
 }
 
 /**
@@ -115,34 +119,53 @@ private sealed interface Detail {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
-    val comfee by app.comfee.state.collectAsStateWithLifecycle()
-    val hue by app.hue.state.collectAsStateWithLifecycle()
-    val coffee by app.homeConnect.state.collectAsStateWithLifecycle()
+    val comfeeLive by app.comfee.state.collectAsStateWithLifecycle()
+    val hueLive by app.hue.state.collectAsStateWithLifecycle()
+    val coffeeLive by app.homeConnect.state.collectAsStateWithLifecycle()
     val modules by app.modules.collectAsStateWithLifecycle()
-    val tibber by app.tibber.state.collectAsStateWithLifecycle()
-    val anker by app.anker.state.collectAsStateWithLifecycle()
-    val homee by app.homee.state.collectAsStateWithLifecycle()
-    val robo by app.roborock.state.collectAsStateWithLifecycle()
-    val shelly by app.shelly.state.collectAsStateWithLifecycle()
-    val meross by app.meross.state.collectAsStateWithLifecycle()
-    val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
-    val bambu by app.bambu.state.collectAsStateWithLifecycle()
+    val tibberLive by app.tibber.state.collectAsStateWithLifecycle()
+    val ankerLive by app.anker.state.collectAsStateWithLifecycle()
+    val homeeLive by app.homee.state.collectAsStateWithLifecycle()
+    val roboLive by app.roborock.state.collectAsStateWithLifecycle()
+    val shellyLive by app.shelly.state.collectAsStateWithLifecycle()
+    val merossLive by app.meross.state.collectAsStateWithLifecycle()
+    val sonoffLive by app.sonoff.state.collectAsStateWithLifecycle()
+    val bambuLive by app.bambu.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
+    // Was ein Dienst noch nicht geliefert hat, kommt gedimmt aus dem gespeicherten Stand
+    val live = de.oettlin.smarthometv.HomeSnapshot(comfeeLive, hueLive, coffeeLive, tibberLive, ankerLive, homeeLive, roboLive, shellyLive, merossLive, sonoffLive, bambuLive)
+    val (snap, stale) = remember(live) { app.homeCache.fill(live) }
+    val comfee = snap.comfee; val hue = snap.hue; val coffee = snap.hc; val tibber = snap.tibber; val anker = snap.anker; val homee = snap.homee
+    val robo = snap.robo; val shelly = snap.shelly; val meross = snap.meross; val sonoff = snap.sonoff; val bambu = snap.bambu
     var detail by remember { mutableStateOf<Detail?>(null) }
     // Räume anordnen: "arranging" zeigt die Raumnamen als Griffe, "grabbed" ist der gerade aufgenommene Raum
     var arranging by remember { mutableStateOf(false) }
     var grabbed by remember { mutableStateOf<String?>(null) }
     var roomOrder by remember(roomTick) { mutableStateOf(app.prefs.roomOrder) } // neu lesen, wenn die Einstellungen Räume ändern
     androidx.activity.compose.BackHandler(enabled = arranging) { if (grabbed != null) grabbed = null else arranging = false }
-    val firstTile = remember { FocusRequester() }
     val gear = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    LaunchedEffect(modules.comfee) { delay(150); runCatching { firstTile.requestFocus() } }
+    // Start auf der zuletzt benutzten Kachel; gibt es sie (noch) nicht, auf der ersten. Sobald jemand selbst navigiert, nicht mehr eingreifen.
+    val navigated = remember { booleanArrayOf(false) }
+    LaunchedEffect(Unit) {
+        val want = TileFocus.last.ifEmpty { app.prefs.lastTile }
+        delay(60)
+        var fallback = false
+        for (i in 0 until 40) {
+            if (navigated[0]) return@LaunchedEffect
+            if (want.isNotEmpty() && TileFocus.request(want)) return@LaunchedEffect
+            if (!fallback && (want.isEmpty() || i >= 5)) fallback = TileFocus.requestFirst()
+            if (fallback && want.isEmpty()) return@LaunchedEffect
+            delay(100)
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { app.prefs.lastTile = TileFocus.last } }
 
     Box(
         Modifier
             .fillMaxSize()
+            .onPreviewKeyEvent { navigated[0] = true; false }
             .bestSeatBackground(),
     ) {
         val layoutKey = listOf(modules, hue.rooms.map { it.lightIds.size }, coffee.devices.size, coffee.hidden, tibber.liveEnabled, anker.homeLoad != null, homee.nodes.size, robo.devices.size, shelly.channels.size, meross.channels.size, sonoff.devices.size, bambu.printers.size, roomTick)
@@ -165,7 +188,8 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 36.dp), app.prefs, layoutKey, ready, perRow) {
         Column(Modifier.padding(vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Header(comfee, hue.lights.values.toList(), coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
-                arranging) { arranging = !arranging; grabbed = null }
+                arranging, onAllOff = if (modules.hue && hue.configured && "hue" !in stale) ({ app.hue.setLights(hue.lights.values.filter { it.on && it.reachable && it.kind == HueKind.LIGHT }.map { it.id }, false); Unit }) else null)
+                { arranging = !arranging; grabbed = null }
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
@@ -185,7 +209,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                 }
                 // Jedes Gerät hat einen Raum (Standard oder vom Nutzer gewählt); die Räume in der Reihenfolge ihres ersten Geräts
                 @Suppress("UNUSED_VARIABLE") val rc = roomTick
-                val catalog = deviceCatalog(app)
+                val catalog = deviceCatalog(app, snap)
                 val byRoom = LinkedHashMap<String, MutableList<DeviceRef>>()
                 // Ausgeblendete Räume und Geräte erscheinen nicht (Einstellungen → Räume / Geräte)
                 val hiddenRooms = app.prefs.hiddenRooms; val hiddenDevices = app.prefs.hiddenDevices
@@ -209,7 +233,17 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
                     val refs = byRoom.getValue(room)
                     key(room) {
                         Section(room, arranging, grabbed == room, Modifier.animatePlacement(arranging), onGrab = { grabbed = if (grabbed == room) null else room }, onMove = { moveRoom(room, it) }) {
-                            refs.forEach { d -> DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, firstTile, onOpenSettings) { detail = it } }
+                            refs.forEach { d ->
+                                androidx.compose.runtime.CompositionLocalProvider(LocalTileKey provides d.key, LocalStale provides (stale[d.key] ?: stale[d.key.substringBefore(':')])) {
+                                    DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, onOpenSettings) { detail = it }
+                                }
+                            }
+                            // Ab zwei Hue-Lampen im Raum: alle zusammen schalten, langes OK für Helligkeit und Szenen
+                            val lamps = refs.filter { it.key.startsWith("hue:") }.mapNotNull { hue.lights[it.key.substringAfter(':')] }.filter { it.kind == HueKind.LIGHT }
+                            if (lamps.size > 1 && app.prefs.roomLightTile)
+                                androidx.compose.runtime.CompositionLocalProvider(LocalTileKey provides "room:$room", LocalStale provides stale["hue"]) {
+                                    RoomLightTile(app, lamps) { detail = Detail.Room(room, lamps.map { it.id }) }
+                                }
                         }
                     }
                 }
@@ -229,6 +263,7 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
             is Detail.Bambu -> bambu.printers.firstOrNull { it.serial == d.serial }?.let { p -> BambuDialog(app, p) { detail = null } }
             is Detail.Robo -> robo.devices.firstOrNull { it.duid == d.duid }?.let { r -> RoborockDialog(app, r) { detail = null } }
             is Detail.Light -> hue.lights[d.id]?.let { l -> LightDialog(app, l) { detail = null } }
+            is Detail.Room -> RoomDialog(app, d.name, d.lightIds.mapNotNull { hue.lights[it] }, hue) { detail = null }
             null -> Unit
         }
         if (coffee.login != null) HomeConnectLoginDialog(coffee) { }
@@ -239,17 +274,31 @@ fun DashboardScreen(app: App, onOpenSettings: () -> Unit) {
 
 @Composable
 private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, gear: FocusRequester, onOpenSettings: () -> Unit,
-    arranging: Boolean, onToggleArrange: () -> Unit) {
+    arranging: Boolean, onAllOff: (() -> Unit)?, onToggleArrange: () -> Unit) {
+    var hint by remember { mutableStateOf("") }   // Name des markierten Knopfs
     // Links bündig mit den Kacheln (die sitzen PANEL_PADDING im Raum)
     Column(Modifier.padding(horizontal = PANEL_PADDING), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Zuhause", fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Spacer(Modifier.weight(1f))
-            if (arranging) Text("Räume anordnen – Zurück zum Beenden", fontSize = 15.sp, color = BS.TextDim)
+            Text(if (arranging) "Räume anordnen – Zurück zum Beenden" else hint, fontSize = 15.sp, color = BS.TextDim)
             Spacer(Modifier.width(16.dp))
-            RoundIconButton(Icons.Rounded.Edit, Modifier, "Räume anordnen", onToggleArrange)
-            Spacer(Modifier.width(12.dp))
-            RoundIconButton(Icons.Rounded.Settings, Modifier.focusRequester(gear), "Einstellungen", onOpenSettings)
+            fun named(name: String) = Modifier.onFocusChanged { if (it.isFocused) hint = name else if (hint == name) hint = "" }
+            // Von den Kacheln kommend zuerst aufs Zahnrad, nicht auf „Alle Lichter aus“
+            Row(Modifier.focusProperties { enter = { gear } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (onAllOff != null) {
+                    // Schaltet das ganze Haus: erst beim zweiten OK
+                    var sure by remember { mutableStateOf(false) }
+                    LaunchedEffect(sure) { if (sure) { delay(4_000); sure = false; if (hint == ASK_OFF) hint = "Alle Lichter aus" } }
+                    RoundIconButton(Icons.Rounded.PowerSettingsNew, Modifier.onFocusChanged {
+                        if (it.isFocused) hint = "Alle Lichter aus" else { sure = false; if (hint == "Alle Lichter aus" || hint == ASK_OFF) hint = "" }
+                    }, "Alle Lichter aus") {
+                        if (sure) { sure = false; hint = "Alle Lichter aus"; onAllOff() } else { sure = true; hint = ASK_OFF }
+                    }
+                }
+                RoundIconButton(Icons.Rounded.Edit, named("Räume anordnen"), "Räume anordnen", onToggleArrange)
+                RoundIconButton(Icons.Rounded.Settings, named("Einstellungen").focusRequester(gear), "Einstellungen", onOpenSettings)
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             comfee.status?.let { s ->
@@ -267,6 +316,8 @@ private fun Header(comfee: ComfeeState, lights: List<HueLight>, coffee: de.oettl
         }
     }
 }
+
+private const val ASK_OFF = "Nochmal OK: im ganzen Haus aus"
 
 @Composable
 private fun RoundIconButton(icon: ImageVector, modifier: Modifier, description: String, onClick: () -> Unit) {
@@ -446,12 +497,17 @@ private fun rowWidthDp(n: Int) = n * 156 + (n - 1) * 10 + 28
 private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs, key: Any, ready: Boolean, tilesPerRow: Int, content: @Composable () -> Unit) {
     var scale by remember { mutableStateOf(prefs.uiScale.coerceIn(0.4f, 1.4f)) }
     var settled by remember { mutableStateOf(false) }
+    // Meldet dem System, wann die Kacheln wirklich zu sehen sind (Startzeit messen: logcat „Fully drawn“)
+    val activity = androidx.compose.ui.platform.LocalContext.current as? android.app.Activity
+    LaunchedEffect(settled) { if (settled) activity?.reportFullyDrawn() }
     var ups by remember(key, tilesPerRow) { mutableStateOf(0) }
     var scroll by remember(key, tilesPerRow) { mutableStateOf(tilesPerRow > 0) }
     // Ragt der Inhalt nur knapp (bis 10 %) über den Bildschirm, wird er minimal verkleinert statt zu scrollen:
     // sonst rutscht die Seite beim Wechsel in eine untere Reihe ein Stück nach oben.
     var squeeze by remember(key, tilesPerRow) { mutableStateOf(1f) }
     val scrollState = rememberScrollState()
+    // Weich erscheinen, sobald die Größe feststeht; nur in der Zeichenebene gelesen
+    val shown = androidx.compose.animation.core.animateFloatAsState(if (settled) 1f else 0f, androidx.compose.animation.core.tween(240, easing = EaseOut), label = "home")
     Box(modifier.layout { measurable, constraints ->
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
@@ -478,8 +534,10 @@ private fun FitToScreen(modifier: Modifier, prefs: de.oettlin.smarthometv.Prefs,
         }
         layout(maxW, maxH) {
             p.placeRelativeWithLayer(0, 0) {
-                scaleX = drawS; scaleY = drawS
-                alpha = if (settled) 1f else 0f
+                val z = 0.97f + 0.03f * shown.value
+                scaleX = drawS * z; scaleY = drawS * z
+                translationX = maxW * (1 - z) / 2; translationY = maxH * (1 - z) / 2
+                alpha = shown.value
                 transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f)
             }
         }
@@ -519,12 +577,12 @@ private fun RowScope.DeviceTiles(
     anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
     robo: de.oettlin.smarthometv.roborock.RoborockState, shelly: de.oettlin.smarthometv.shelly.ShellyState,
     meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState,
-    bambu: de.oettlin.smarthometv.bambu.BambuState, firstTile: FocusRequester, onOpenSettings: () -> Unit,
+    bambu: de.oettlin.smarthometv.bambu.BambuState, onOpenSettings: () -> Unit,
     open: (Detail) -> Unit,
 ) {
     val kind = d.key.substringBefore(':'); val id = d.key.substringAfter(':')
     when (kind) {
-        "comfee" -> ComfeeTiles(comfee, firstTile, onOpenSettings, toggle = { s -> app.comfee.setPower(!s.on) }, details = { open(Detail.Comfee) })
+        "comfee" -> ComfeeTiles(comfee, onOpenSettings, toggle = { s -> app.comfee.setPower(!s.on) }, details = { open(Detail.Comfee) })
         "hue" -> hue.lights[id]?.let { l ->
             HueTile(l, onClick = { app.hue.setLightOn(l.id, !l.on) }, onLongClick = if (l.dimmable) ({ open(Detail.Light(l.id)) }) else null)
         }
@@ -556,7 +614,6 @@ private fun RowScope.DeviceTiles(
 @Composable
 private fun ComfeeTiles(
     state: ComfeeState,
-    first: FocusRequester,
     onOpenSettings: () -> Unit,
     toggle: (P.Status) -> Unit,
     details: () -> Unit,
@@ -573,7 +630,6 @@ private fun ComfeeTiles(
         AccessoryTile(
             Icons.Rounded.Hvac, BS.Water, "Luftentfeuchter", status, on = s?.on == true, tone = if (s?.on == true) Tone.AIR else Tone.OFF,
             effect = if (s?.on == true) TileEffect.Air else null,
-            modifier = Modifier.focusRequester(first),
             onLongClick = if (s != null) details else null,
             onClick = { if (s != null) toggle(s) else onOpenSettings() },
         )
@@ -581,15 +637,15 @@ private fun ComfeeTiles(
     if (s == null) return
     run {
         AccessoryTile(Icons.Rounded.WaterDrop, BS.Water, "Luftfeuchtigkeit", "${s.currentHumidity} %", on = false, tone = humidityTone(s.currentHumidity),
-            effect = TileEffect.Water(s.currentHumidity / 100f), onClick = details)
+            effect = TileEffect.Water(s.currentHumidity / 100f), showsFailure = false, onClick = details)
     }
     run {
-        AccessoryTile(Icons.Rounded.DeviceThermostat, BS.Warm, "Temperatur", "${fmt1(s.temperature)} °C", on = false, tone = temperatureTone(s.temperature), onClick = details)
+        AccessoryTile(Icons.Rounded.DeviceThermostat, BS.Warm, "Temperatur", "${fmt1(s.temperature)} °C", on = false, tone = temperatureTone(s.temperature), showsFailure = false, onClick = details)
     }
     run {
         AccessoryTile(
             Icons.Rounded.LocalDrink, BS.Water, "Wassertank", if (s.tankFull) "Voll – bitte leeren" else "OK",
-            on = false, warn = s.tankFull, tone = Tone.GOOD, effect = TileEffect.Water(if (s.tankFull) 0.9f else 0.22f), onClick = details,
+            on = false, warn = s.tankFull, tone = Tone.GOOD, effect = TileEffect.Water(if (s.tankFull) 0.9f else 0.22f), showsFailure = false, onClick = details,
         )
     }
 }
@@ -624,6 +680,7 @@ private fun DetailPanel(title: String, subtitle: String, onDismiss: () -> Unit, 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
             Modifier
+                .popIn()
                 .width(720.dp)
                 .background(BS.Panel, RoundedCornerShape(28.dp))
                 .padding(32.dp),
@@ -689,11 +746,46 @@ private fun LightDialog(app: App, l: HueLight, onDismiss: () -> Unit) {
             }
         }
         ControlRow("Helligkeit") {
-            listOf(10, 25, 50, 75, 100).forEach { p ->
-                val bri = (p * 254 / 100).coerceAtLeast(1)
-                ChipButton("$p %", selected = l.on && kotlin.math.abs(percent(l.brightness) - p) <= 3) {
-                    app.hue.setLightBrightness(l.id, bri)
-                }
+            LevelSlider(if (l.on) percent(l.brightness) else 0) { p -> app.hue.setLightBrightness(l.id, (p * 254 / 100).coerceAtLeast(1)) }
+        }
+        Text("Links und rechts regelt, gedrückt halten geht schneller.", fontSize = 13.sp, color = BS.TextDim)
+    }
+}
+
+/** Alle Hue-Lampen eines Raums: OK schaltet zusammen (brennt eine, gehen alle aus). */
+@Composable
+private fun RoomLightTile(app: App, lamps: List<HueLight>, onDetail: () -> Unit) {
+    val on = lamps.count { it.on && it.reachable }
+    AccessoryTile(Icons.Rounded.Lightbulb, BS.Lamp, "Alle Lichter", if (on == 0) "Aus" else "$on von ${lamps.size} an", on = on > 0, onLongClick = onDetail,
+        effect = if (on > 0) TileEffect.Light(on / lamps.size.toFloat()) else null,
+        onClick = { app.hue.setLights(lamps.filter { it.reachable }.map { it.id }, on == 0) })
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RoomDialog(app: App, room: String, lamps: List<HueLight>, hue: de.oettlin.smarthometv.hue.HueState, onDismiss: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
+    val usable = lamps.filter { it.reachable }
+    val on = usable.filter { it.on }
+    DetailPanel(room, if (on.isEmpty()) "Alle Lichter aus" else "${on.size} von ${lamps.size} Lichtern an", onDismiss) {
+        ControlRow("") {
+            ChipButton(if (on.isEmpty()) "Alle einschalten" else "Alle ausschalten", selected = on.isNotEmpty(), modifier = Modifier.focusRequester(focus)) {
+                app.hue.setLights(usable.map { it.id }, on.isEmpty())
+            }
+        }
+        if (usable.any { it.dimmable }) ControlRow("Helligkeit") {
+            val level = on.filter { it.dimmable }.map { percent(it.brightness) }.let { if (it.isEmpty()) 0 else it.average().roundToInt() }
+            // Regelt die Lampen, die brennen; sind alle aus, gehen alle an
+            LevelSlider(level) { p -> app.hue.setLights((on.ifEmpty { usable }).filter { it.dimmable }.map { it.id }, true, (p * 254 / 100).coerceAtLeast(1)) }
+        }
+        // Szenen des Hue-Raums, aus dem die meisten Lampen kommen
+        val group = hue.rooms.filter { it.id != "rest" }.maxByOrNull { r -> lamps.count { it.id in r.lightIds } }?.takeIf { r -> lamps.any { it.id in r.lightIds } }
+        val scenes = hue.scenes.filter { it.group == group?.id }.distinctBy { it.name }.take(12)
+        if (scenes.isNotEmpty()) {
+            Text("Szenen", fontSize = 15.sp, color = BS.TextDim)
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                scenes.forEach { sc -> ChipButton(sc.name) { app.hue.recallScene(sc) } }
             }
         }
     }

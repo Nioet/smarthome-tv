@@ -134,7 +134,7 @@ fun CoffeeDialog(app: App, s: HcState, onDismiss: () -> Unit) {
     LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(760.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            Modifier.popIn().width(760.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Column {
@@ -177,7 +177,7 @@ fun HomeConnectLoginDialog(s: HcState, onDismiss: () -> Unit) {
     val login = s.login ?: return
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
-            Modifier.width(760.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            Modifier.popIn().width(760.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

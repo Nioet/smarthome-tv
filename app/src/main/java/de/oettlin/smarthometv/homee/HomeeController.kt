@@ -33,9 +33,9 @@ object HomeeType {
 data class HomeeAttr(
     val id: Int, val type: Int, val value: Double, val target: Double, val unit: String,
     val editable: Boolean, val min: Double, val max: Double, val step: Double,
-)
+) : java.io.Serializable
 
-data class HomeeNode(val id: Int, val name: String, val profile: Int, val available: Boolean, val group: String?, val attrs: List<HomeeAttr>) {
+data class HomeeNode(val id: Int, val name: String, val profile: Int, val available: Boolean, val group: String?, val attrs: List<HomeeAttr>) : java.io.Serializable {
     fun attr(type: Int) = attrs.firstOrNull { it.type == type }
 }
 
@@ -44,7 +44,7 @@ data class HomeeState(
     val connected: Boolean = false,
     val nodes: Map<Int, HomeeNode> = emptyMap(),
     val error: String? = null,
-)
+) : java.io.Serializable
 
 /**
  * homee (Würfel) lokal im Heimnetz. Nach pyHomee:
@@ -169,11 +169,16 @@ class HomeeController(private val prefs: Prefs, private val scope: CoroutineScop
     /** Wert setzen; ganze Zahlen ohne Nachkommastelle. */
     fun set(nodeId: Int, attrId: Int, value: Double) {
         val v = if (value == Math.floor(value)) value.toLong().toString() else value.toString()
-        socket?.send("PUT:nodes/$nodeId/attributes/$attrId?target_value=$v")
+        if (socket?.send("PUT:nodes/$nodeId/attributes/$attrId?target_value=$v") != true) { de.oettlin.smarthometv.SwitchFeedback.fail("homee:$nodeId"); return }
         // Sofort anzeigen; die Bestätigung kommt als "attribute"
         update { s ->
             val n = s.nodes[nodeId] ?: return@update s
-            s.copy(nodes = s.nodes + (nodeId to n.copy(attrs = n.attrs.map { if (it.id == attrId) it.copy(target = value) else it })))
+            s.copy(nodes = s.nodes + (nodeId to n.copy(attrs = n.attrs.map { 
+                if (it.id != attrId) it
+                // Schalter und Dimmer zeigen den neuen Wert sofort; Rollläden und Heizung brauchen Zeit, dort zählt der gemeldete Wert
+                else if (it.type == HomeeType.ON_OFF || it.type == HomeeType.DIMMING_LEVEL) it.copy(target = value, value = value)
+                else it.copy(target = value)
+             })))
         }
     }
 

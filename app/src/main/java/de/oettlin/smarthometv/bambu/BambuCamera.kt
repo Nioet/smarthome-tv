@@ -126,6 +126,7 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun startRtsps(ip: String, code: String, reported: String?) {
         image.visibility = GONE; player.visibility = VISIBLE
+        if (player is android.view.TextureView) player.alpha = 0f
         text("Verbinde mit der Kamera …")
         // Die Anmeldung (Digest, LIVE555) macht der Tunnel: die des Players kam beim Drucker nicht an (401)
         // Pfad wie vom Drucker gemeldet (ipcam.rtsp_url), sonst der übliche
@@ -161,7 +162,11 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
             p.volume = 0f
             p.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) = Unit
-                override fun onRenderedFirstFrame() { gotFrame = true; text(null) }
+                override fun onRenderedFirstFrame() {
+                    gotFrame = true; text(null)
+                    // Bild-in-Bild: erstes Bild weich einblenden (geht nur mit TextureView)
+                    if (player is android.view.TextureView && player.alpha < 1f) player.animate().alpha(1f).setDuration(400).start()
+                }
                 override fun onPlayerError(error: PlaybackException) {
                     Log.w(TAG, "RTSPS", error)
                     if (tunnel?.authFailed != true) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Kamera nicht erreichbar")

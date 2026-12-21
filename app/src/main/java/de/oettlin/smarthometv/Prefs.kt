@@ -132,6 +132,15 @@ class Prefs(context: Context) {
         get() = raw.getString("github_token", "") ?: ""
         set(v) = raw.edit().putString("github_token", v.trim()).apply()
 
+    /** Zuletzt ausgewählte Kachel der Startseite (dort beginnt sie wieder). */
+    var lastTile: String
+        get() = raw.getString("last_tile", "") ?: ""
+        set(v) = raw.edit().putString("last_tile", v).apply()
+    /** Kachel „Alle Lichter“ in Räumen mit mehreren Hue-Lampen. */
+    var roomLightTile: Boolean
+        get() = raw.getBoolean("room_light_tile", true)
+        set(v) = raw.edit().putBoolean("room_light_tile", v).apply()
+
     /** Zuletzt passende Größe der Startseite: so startet sie gleich richtig und springt nicht. */
     var uiScale: Float
         get() = raw.getFloat("ui_scale", 1f)

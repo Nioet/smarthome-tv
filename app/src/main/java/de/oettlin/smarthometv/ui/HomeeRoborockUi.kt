@@ -104,16 +104,14 @@ fun HomeeTile(app: App, n: HomeeNode, onDetail: () -> Unit) {
 @Composable
 fun HomeeDialog(app: App, n: HomeeNode, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.popIn().width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(n.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Text(listOfNotNull(n.group, homeeStatus(n)).joinToString(" · "), fontSize = 15.sp, color = BS.TextDim)
             n.attr(T.ON_OFF)?.takeIf { it.editable }?.let { a ->
                 ChipButton(if (a.value > 0) "Ausschalten" else "Einschalten", selected = a.value > 0) { app.homee.set(n.id, a.id, if (a.value > 0) 0.0 else 1.0) }
             }
             n.attr(T.DIMMING_LEVEL)?.takeIf { it.editable }?.let { a ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    listOf(10, 25, 50, 75, 100).forEach { p -> ChipButton("$p %", selected = kotlin.math.abs(a.value - p) < 3) { app.homee.set(n.id, a.id, p.toDouble()) } }
-                }
+                LevelSlider(a.value.toInt(), min = 0) { p -> app.homee.set(n.id, a.id, p.toDouble()) }
             }
             n.attr(T.TARGET_TEMPERATURE)?.takeIf { it.editable }?.let { a ->
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -151,7 +149,7 @@ fun RoborockTile(d: RoborockDevice, onClick: () -> Unit) {
 @Composable
 fun RoborockDialog(app: App, d: RoborockDevice, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.popIn().width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(d.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
             Text(roborockStatus(d) + (d.error?.takeIf { it > 0 }?.let { " · Fehlercode $it" } ?: ""), fontSize = 15.sp, color = BS.TextDim)
             ChipButton("Neu laden") { app.roborock.refreshNow() }

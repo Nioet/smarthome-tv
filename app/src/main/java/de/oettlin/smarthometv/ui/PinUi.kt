@@ -75,6 +75,7 @@ fun PinPad(title: String, hint: String, onCancel: () -> Unit, autoLen: Int? = nu
 
     Column(
         Modifier
+            .popIn()
             .width(420.dp)
             .background(BS.Panel, RoundedCornerShape(28.dp))
             .padding(28.dp)

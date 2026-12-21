@@ -122,6 +122,7 @@ object PrinterOverlay {
         val ctx: Context = app
         fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), ctx.resources.displayMetrics).toInt()
         val wm = ctx.getSystemService(WindowManager::class.java)
+        val isNew = view == null
         if (view == null) {
             // Text und Fortschritt liegen über dem Video (unten auf einem dunklen Verlauf); ohne Kamera nur die Leiste
             val root = android.widget.FrameLayout(ctx).apply {
@@ -158,7 +159,10 @@ object PrinterOverlay {
         // Kamera nur, wenn gewünscht und im selben Netz
         val withCam = app.prefs.bambuPipCamera && p.ip != null
         camera?.visibility = if (withCam) View.VISIBLE else View.GONE
-        if (withCam) camera?.show(p) else camera?.release()
+        // Neu eingeblendet: erst hereingleiten lassen, dann die Kamera starten (ihr Start würde die Bewegung stocken lassen)
+        if (!withCam) camera?.release()
+        else if (isNew) { val c = camera; main.postDelayed({ if (c != null && camera === c) c.show(p) }, 450) }
+        else camera?.show(p)
         shownSerial = p.serial
         // Kompakt: beim Drucken nur Fortschritt und Restzeit („42 % · 1:05“), pausiert mit Hinweis, sonst der Zustand
         status?.text = when {
@@ -166,14 +170,15 @@ object PrinterOverlay {
             p.active -> listOfNotNull(bambuStateName(p), "${p.percent ?: 0} %", bambuRemaining(p.remainingMin)).joinToString(" · ")
             else -> de.oettlin.smarthometv.ui.bambuStatus(p)
         }
-        bar?.progress = p.percent ?: 0
+        bar?.setProgress(p.percent ?: 0, true)
         bar?.visibility = if (p.active || p.finished) View.VISIBLE else View.GONE
     }
 
     private fun hide() {
         val v = view ?: return
-        camera?.release()
         de.oettlin.smarthometv.overlay.Island.setCard(null)
+        // Das letzte Bild bleibt stehen, während die Kachel hinausgleitet; erst danach die Kamera schließen
+        camera?.let { c -> main.postDelayed({ c.release() }, 450) }
         view = null; camera = null; title = null; status = null; bar = null; shownSerial = null
     }
 }

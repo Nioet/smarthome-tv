@@ -42,7 +42,7 @@ data class AnkerState(
     val updated: Long = 0,
     val rawKeys: String = "",           // für die Fehlersuche: welche Felder kamen an
     val error: String? = null,
-)
+) : java.io.Serializable
 
 /**
  * Anker SOLIX (Solarbank, Powerstation) über die inoffizielle Cloud-Schnittstelle der Anker-App.

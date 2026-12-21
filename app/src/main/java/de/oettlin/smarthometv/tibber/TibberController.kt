@@ -24,7 +24,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /** Ein Preisabschnitt (Stunde oder Viertelstunde). */
-data class TibberPrice(val startsAt: OffsetDateTime, val total: Double, val level: String) {
+data class TibberPrice(val startsAt: OffsetDateTime, val total: Double, val level: String) : java.io.Serializable {
     /** Liegt der Abschnitt nach dem heutigen Tag? Verglichen in der Zeitzone der Preise (der TV läuft oft auf UTC). */
     val isTomorrow: Boolean get() = startsAt.toLocalDate().isAfter(OffsetDateTime.now(startsAt.offset).toLocalDate())
 }
@@ -41,7 +41,7 @@ data class TibberState(
     val consumptionToday: Double? = null,          // kWh seit Mitternacht
     val costToday: Double? = null,
     val error: String? = null,
-) {
+) : java.io.Serializable {
     /** Abschnitt, der gerade gilt. */
     val current: TibberPrice?
         get() {

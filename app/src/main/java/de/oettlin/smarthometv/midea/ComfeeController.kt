@@ -19,7 +19,7 @@ data class ComfeeState(
     val status: DehumidifierProtocol.Status? = null,
     val error: String? = null,
     val lastUpdate: Long = 0,
-)
+) : java.io.Serializable
 
 /**
  * Fragt den Comfee-Luftentfeuchter regelmäßig ab und nimmt Befehle von
@@ -67,7 +67,11 @@ class ComfeeController(private val prefs: Prefs, private val scope: CoroutineSco
 
     suspend fun refresh() = execute(DehumidifierProtocol.statusCommand())
 
-    private suspend fun execute(frame: ByteArray) = lock.withLock {
+    /** Befehle, die noch unterwegs sind: so lange überschreibt eine Abfrage die sofortige Anzeige nicht. */
+    private val pending = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private suspend fun execute(frame: ByteArray, command: Boolean = false, onFail: () -> Unit = {}) = lock.withLock {
+        if (command) pending.decrementAndGet()
         try {
             val frames = clientOrCreate().request(frame)
             val status = frames.firstNotNullOfOrNull { DehumidifierProtocol.parse(it) }
@@ -80,12 +84,14 @@ class ComfeeController(private val prefs: Prefs, private val scope: CoroutineSco
             }
         } catch (e: Exception) {
             Log.w(TAG, "Comfee nicht erreichbar", e)
+            onFail()
             _state.value = _state.value.copy(online = false, error = e.message ?: e.javaClass.simpleName)
             onChange?.invoke()
         }
     }
 
     private fun publish(status: DehumidifierProtocol.Status?, error: String?) {
+        if (pending.get() > 0) return
         _state.value = ComfeeState(
             configured = true,
             online = status != null,
@@ -107,7 +113,18 @@ class ComfeeController(private val prefs: Prefs, private val scope: CoroutineSco
         target: Int = current()?.targetHumidity?.takeIf { it in 35..85 } ?: 55,
         ion: Boolean = current()?.ion ?: false,
     ) {
-        scope.launch { execute(DehumidifierProtocol.setCommand(on, mode, fan, target, ion)) }
+        val before = current()
+        // Sofort anzeigen; die Antwort des Geräts bestätigt oder berichtigt es
+        if (before != null) _state.value = _state.value.copy(status = before.copy().also {
+            it.on = on; it.mode = mode; it.fanSpeed = fan; it.targetHumidity = target; it.ion = ion
+        })
+        pending.incrementAndGet()
+        scope.launch {
+            execute(DehumidifierProtocol.setCommand(on, mode, fan, target, ion), command = true) {
+                if (before != null) _state.value = _state.value.copy(status = before)
+                de.oettlin.smarthometv.SwitchFeedback.fail("comfee")
+            }
+        }
     }
 
     fun setPower(on: Boolean) = send(on = on)

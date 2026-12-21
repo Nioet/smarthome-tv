@@ -91,7 +91,7 @@ fun DeviceDialog(app: App, d: HcDevice, onDismiss: () -> Unit) {
     val (typeName, _) = applianceType(d.appliance.type)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(640.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            Modifier.popIn().width(640.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(d.appliance.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)

@@ -1,5 +1,11 @@
 package de.oettlin.smarthometv.ui
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material.icons.Icons
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -217,9 +223,16 @@ fun AccessoryTile(
     onLongClick: (() -> Unit)? = null,
     /** Bewegtes Bild hinter dem Inhalt (Licht, Wasser, Strom, Himmel …), siehe [TileEffect]. */
     effect: TileEffect? = null,
+    /** Meldet diese Kachel, wenn das Schalten des Geräts nicht geklappt hat? (nur die, die auch schaltet) */
+    showsFailure: Boolean = true,
     onClick: () -> Unit,
 ) {
+    val key = LocalTileKey.current
+    val stale = LocalStale.current
+    val failures by de.oettlin.smarthometv.SwitchFeedback.failed.collectAsState()
+    val failed = showsFailure && key.isNotEmpty() && key in failures
     val t = when {
+        failed -> Tone.BAD
         warn -> Tone.BAD
         tone != null -> tone
         on && tint == BS.Lamp -> Tone.LIGHT
@@ -234,24 +247,37 @@ fun AccessoryTile(
     var longPressed by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
     val locked = LocalTilesLocked.current
+    val id = "$key/$name"
+    val requester = remember { FocusRequester() }
+    if (key.isNotEmpty()) androidx.compose.runtime.DisposableEffect(id) {
+        TileFocus.register(id, requester)
+        onDispose { TileFocus.unregister(id, requester) }
+    }
+    // Farbwechsel (geschaltet, markiert) weich überblenden. Die Farbe wird erst beim Zeichnen gelesen: kein Neuaufbau je Bild.
+    val fill = androidx.compose.animation.animateColorAsState(when {
+        // Ganz in der Farbe des Zustands; aus = Fläche wie in Best Seat. Bei Glass scheint der Hintergrund auch durch die farbige Fläche ein wenig durch.
+        // Aus und markiert: nur heller, das Glas bleibt erkennbar
+        t == Tone.OFF -> if (focused) BS.TileOffFocused else BS.TileOff
+        focused -> androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f)
+        BS.glass -> t.color.copy(alpha = 0.86f)
+        else -> t.color
+    }, androidx.compose.animation.core.tween(200), label = "tile")
+    val dim = androidx.compose.animation.core.animateFloatAsState(if (stale != null) 0.55f else 1f, androidx.compose.animation.core.tween(300), label = "stale")
     Surface(
-        onClick = { if (longPressed) longPressed = false else onClick() },
-        onLongClick = onLongClick?.let { lc -> { longPressed = true; lc() } },
-        modifier = modifier.focusProperties { canFocus = !locked }
-            .onFocusChanged { focused = it.isFocused }
+        // Mit dem gespeicherten Stand nicht schalten: „umschalten“ könnte sonst das Falsche tun
+        onClick = { if (longPressed) longPressed = false else if (stale == null) onClick() },
+        onLongClick = onLongClick?.let { lc -> { if (stale == null) { longPressed = true; lc() } } },
+        modifier = modifier.graphicsLayer { alpha = dim.value }.focusRequester(requester).focusProperties { canFocus = !locked }
+            .onFocusChanged { focused = it.isFocused; if (it.isFocused && key.isNotEmpty()) TileFocus.last = id }
             .size(width = 156.dp, height = 96.dp),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            // Ganz in der Farbe des Zustands; aus = Fläche wie in Best Seat, im Fokus weiß
-            // Bei Glass scheint der Hintergrund auch durch die farbige Fläche ein wenig durch
-            containerColor = if (t == Tone.OFF) BS.TileOff else if (BS.glass) t.color.copy(alpha = 0.86f) else t.color,
-            // Aus und markiert: nur heller, das Glas bleibt erkennbar
-            focusedContainerColor = if (t == Tone.OFF) BS.TileOffFocused else androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f),
-            pressedContainerColor = if (t == Tone.OFF) BS.TileOffFocused else t.color,
+            // Die Farbe zeichnet der Inhalt selbst (überblendet, siehe fill)
+            containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent,
         ),
         border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = Border(it, shape = shape)) }
             ?: ClickableSurfaceDefaults.border(),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f, pressedScale = 0.96f),
     ) {
         val off = t == Tone.OFF
         val sky = effect?.opaque == true
@@ -261,7 +287,7 @@ fun AccessoryTile(
             t.darkText -> Color(0xFF3D2E00)
             else -> Color.White
         }
-        Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill.value) }) {
         effect?.let { TileEffectLayer(it, Modifier.matchParentSize()) }
         // Glas über der Fläche (auch über der farbigen): Glanz oben, wie Glass in Best Seat
         Column(Modifier.fillMaxSize().then(if (BS.glass) Modifier.background(Brush.verticalGradient(
@@ -287,10 +313,13 @@ fun AccessoryTile(
             // Auf der Akku-Füllung (und dem Himmel) ein weicher Schatten, damit die Schrift auf jeder Füllhöhe lesbar bleibt
             val shadow = if (effect is TileEffect.Battery || sky) androidx.compose.ui.text.TextStyle(
                 shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1f), 6f)) else androidx.compose.ui.text.TextStyle.Default
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg, style = shadow)
-            Text(status, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadow,
+            Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg, style = shadow)
+            Text(if (failed || stale?.failed == true) "Nicht erreichbar" else status, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadow,
                 color = if (off && !sky && effect !is TileEffect.Battery) BS.TextDim else fg.copy(alpha = if (effect is TileEffect.Battery) 1f else 0.85f))
         }
+        // Langes OK öffnet mehr: drei Punkte oben rechts
+        if (onLongClick != null) Icon(Icons.Rounded.MoreHoriz, contentDescription = "Mehr mit langem OK", tint = fg.copy(alpha = if (focused) 0.95f else 0.5f),
+            modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 10.dp).size(18.dp))
         }
     }
 }

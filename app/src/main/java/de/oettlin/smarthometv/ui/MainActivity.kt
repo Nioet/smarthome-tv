@@ -62,6 +62,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
+        if (TileFocus.last.isNotEmpty()) (application as App).prefs.lastTile = TileFocus.last
+        (application as App).let { a -> a.scope.launch { a.homeCache.save() } }
         de.oettlin.smarthometv.bambu.PrinterOverlay.appInFront = false
     }
 
@@ -134,7 +136,7 @@ private fun BackgroundPrompt(onAllow: () -> Unit, onLater: () -> Unit) {
     LaunchedEffect(Unit) { delay(100); runCatching { focus.requestFocus() } }
     Dialog(onDismissRequest = onLater, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            Modifier.popIn().width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             Text("Im Hintergrund laufen?", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)

@@ -66,7 +66,10 @@ sealed interface TileEffect {
 @Composable
 fun TileEffectLayer(effect: TileEffect, modifier0: Modifier = Modifier) {
     // Eigene Ebene: ein neues Bild zeichnet nur den Effekt, nicht die ganze Seite
-    val modifier = modifier0.graphicsLayer()
+    // und beim Einschalten weich einblenden
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, androidx.compose.animation.core.tween(350)) }
+    val modifier = modifier0.graphicsLayer { alpha = shown.value }
     when (effect) {
         is TileEffect.Light -> LightEffect(effect, modifier)
         is TileEffect.Water -> WaterEffect(effect, modifier)

@@ -42,7 +42,7 @@ data class ShellyChannel(
     /** Roller position, 100 = fully open, null if the shutter is not calibrated. */
     val position: Int? = null,
     val lastDirection: String = "open",
-) {
+) : java.io.Serializable {
     val key get() = "$host/$index"
 }
 
@@ -50,7 +50,7 @@ data class ShellyState(
     val configured: Boolean = false,
     val channels: List<ShellyChannel> = emptyList(),
     val error: String? = null,
-)
+) : java.io.Serializable
 
 /** What we learn once per device: generation and the names set in the Shelly app / web UI. */
 /** gen 0 = community firmware "Shelly-HomeKit" (Mongoose OS RPC, components with id and type). */
@@ -133,7 +133,7 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
                     hkSet(channel.host, channel.index, HK_WINDOW, JSONObject().put("tgt_pos", tgt))
                 } else get(channel.host, "/roller/${channel.index}?go=$action")
             } catch (e: Exception) {
-                Log.w(TAG, "Rollladen", e)
+                Log.w(TAG, "Rollladen", e); de.oettlin.smarthometv.SwitchFeedback.fail("shelly:${channel.key}")
                 _state.value = _state.value.copy(error = "${channel.host}: ${e.message ?: "Steuern fehlgeschlagen"}")
             }
             delay(500)
@@ -148,7 +148,7 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
                 if ((info[channel.host] ?: detect(channel.host)).gen == 0) hkSet(channel.host, channel.index, HK_WINDOW, JSONObject().put("tgt_pos", pos.coerceIn(0, 100)))
                 else get(channel.host, "/roller/${channel.index}?go=to_pos&roller_pos=${pos.coerceIn(0, 100)}")
             } catch (e: Exception) {
-                Log.w(TAG, "Rollladen", e)
+                Log.w(TAG, "Rollladen", e); de.oettlin.smarthometv.SwitchFeedback.fail("shelly:${channel.key}")
                 _state.value = _state.value.copy(error = "${channel.host}: ${e.message ?: "Steuern fehlgeschlagen"}")
             }
             delay(500)
@@ -171,6 +171,8 @@ class ShellyController(private val prefs: Prefs, private val scope: CoroutineSco
                 get(channel.host, path)
             } catch (e: Exception) {
                 Log.w(TAG, "Schalten", e)
+                de.oettlin.smarthometv.SwitchFeedback.fail("shelly:${channel.key}")
+                _state.value = _state.value.copy(channels = _state.value.channels.map { if (it.key == channel.key) it.copy(on = !on) else it })
                 _state.value = _state.value.copy(error = "${channel.host}: ${e.message ?: "Schalten fehlgeschlagen"}")
             }
             refresh()

@@ -104,7 +104,7 @@ fun TibberTiles(t: TibberState, onOpen: () -> Unit, onSettings: () -> Unit) {
 fun TibberDialog(t: TibberState, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(820.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            Modifier.popIn().width(820.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text("Strompreis", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
@@ -213,7 +213,7 @@ private fun gridText(a: AnkerState): String {
 fun AnkerDialog(a: AnkerState, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(
-            Modifier.width(720.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
+            Modifier.popIn().width(720.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Text(a.siteName ?: "Anker SOLIX", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)

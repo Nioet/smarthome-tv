@@ -62,6 +62,9 @@ class App : Application() {
 
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    /** Letzter Stand der Startseite, damit sie nach einem Neustart sofort etwas zeigt. */
+    val homeCache by lazy { HomeCache(this) }
+
     /** Welche Funktionen eingeschaltet sind (für die Oberfläche). */
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
                        val tibber: Boolean = false, val anker: Boolean = false,
@@ -96,6 +99,7 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        scope.launch { homeCache.preload() }
         prefs = Prefs(this)
         modules = MutableStateFlow(readModules())
         comfee = ComfeeController(prefs, scope)
@@ -123,6 +127,7 @@ class App : Application() {
             override fun onReceive(c: android.content.Context, i: android.content.Intent) {
                 de.oettlin.smarthometv.overlay.Island.wokeAt = System.currentTimeMillis()
                 homeConnect.wake()
+                hue.startPolling()
                 bambu.refreshNow()
             }
         }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON))
@@ -130,6 +135,7 @@ class App : Application() {
         de.oettlin.smarthometv.overlay.Island.apply(this)
         watchSummary()
         watchBridgeDevices()
+        scope.launch { while (true) { kotlinx.coroutines.delay(60_000); homeCache.save() } }
     }
 
     /** Best Seat liest die Kurzübersicht: bei Änderungen (höchstens alle 2 s) die Abfrager benachrichtigen. */

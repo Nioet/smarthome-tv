@@ -1,5 +1,9 @@
 package de.oettlin.smarthometv.overlay
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
+import android.view.animation.PathInterpolator
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -58,7 +62,7 @@ object Island {
 
     data class Bar(val key: String, val icon: String, val text: String, val progress: Int?)
 
-    private var window: LinearLayout? = null
+    private var window: View? = null
     private var cardSlot: android.widget.FrameLayout? = null
     private var barBox: LinearLayout? = null
     private var toastBox: LinearLayout? = null
@@ -99,7 +103,7 @@ object Island {
     }
 
     /** Vom Bild-in-Bild: Karte setzen oder entfernen (null). */
-    fun setCard(v: View?) = main.post { if (card !== v) { (card?.parent as? ViewGroup)?.removeView(card); card = v }; render() }
+    fun setCard(v: View?) = main.post { card = v; render() }
 
     fun cardWidthDp(app: App) = 352 * app.prefs.bambuPipSize.coerceIn(30, 150) / 100
 
@@ -253,6 +257,21 @@ object Island {
 
     private fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), App.instance.resources.displayMetrics).toInt()
 
+    private class Row(val view: LinearLayout, val label: TextView, val bar: ProgressBar?)
+    private val barRows = LinkedHashMap<String, Row>()
+    private val toastRows = LinkedHashMap<String, Row>()
+    private var tile: LinearLayout? = null
+    private var leaving = false
+    private var shownWidth = 0
+    private val easeOut = PathInterpolator(0.2f, 0f, 0f, 1f)
+    private val easeIn = PathInterpolator(0.3f, 0f, 1f, 1f)
+    private const val IN_MS = 340L
+    private const val OUT_MS = 240L
+
+    /**
+     * Zeigt den aktuellen Stand. Das Fenster ist ein fester, durchsichtiger Streifen am Rand und die Kachel bewegt sich darin:
+     * so bleibt jede Bewegung in der Zeichenebene, und das Fenster muss nicht in jedem Bild neu bemessen werden.
+     */
     private fun render() {
         val app = App.instance
         val now = System.currentTimeMillis()
@@ -260,77 +279,175 @@ object Island {
         val allowed = Settings.canDrawOverlays(app) && (now < forceUntil || (enabled(app) && !appInFront))
         val corner = app.prefs.bambuPipCorner.coerceIn(0, 5)
         val any = card != null || bars.isNotEmpty() || toasts.isNotEmpty()
-        if (!allowed || !any) { removeWindow(); return }
-        if (window != null && shownCorner != corner) removeWindow()
+        if (!allowed || !any) { leave(); return }   // Inhalt bleibt stehen, während die Kachel hinausgleitet
+        val width = cardWidthDp(app)
+        if (window != null && (shownCorner != corner || shownWidth != width)) removeWindow()
+        val fresh = window == null
+        if (fresh && !createWindow(app, corner, width)) return
+        val bottom = corner == 2 || corner == 3
+        // Beim Erscheinen steht der Inhalt schon in voller Größe, danach klappen einzelne Teile auf und zu
+        val slot = cardSlot!!
+        val c = card
+        if (c == null) { if (slot.childCount > 0 && slot.tag != CLOSING) { slot.tag = CLOSING; collapse(slot) { slot.removeAllViews(); slot.tag = null } } }
+        else if (c.parent !== slot) {
+            (c.parent as? ViewGroup)?.removeView(c)
+            stopHeight(slot); slot.tag = null
+            slot.removeAllViews(); slot.addView(c); slot.visibility = View.VISIBLE
+            if (fresh) slot.layoutParams = slot.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT } else expand(slot)
+        }
+        sync(barBox!!, barRows, bars.values.map { Triple(it.key, it.icon to it.text, it.progress) }, note = false, animate = !fresh)
+        val notes = toasts.map { Triple(it.first + it.second, it.first to it.second, null as Int?) }
+        sync(toastBox!!, toastRows, if (bottom) notes.reversed() else notes, note = true, animate = !fresh)
+        val t = tile!!
+        if (fresh || leaving) {
+            leaving = false
+            if (fresh) { t.translationX = offX(corner, width); t.alpha = 0f }
+            t.animate().cancel()
+            t.animate().translationX(0f).alpha(1f).setDuration(IN_MS).setInterpolator(easeOut).setStartDelay(if (fresh) 60 else 0).withEndAction(null).start()
+        }
+    }
+
+    private const val CLOSING = "zu"
+    private fun rightSide(corner: Int) = corner == 1 || corner == 3 || corner == 5
+    private fun offX(corner: Int, width: Int) = dp(width + 16).toFloat() * if (rightSide(corner)) 1 else -1
+
+    private fun createWindow(app: App, corner: Int, width: Int): Boolean {
         val wm = app.getSystemService(WindowManager::class.java)
-        val win = window ?: LinearLayout(app).apply {
+        val side = if (rightSide(corner)) Gravity.END else Gravity.START
+        val lp = WindowManager.LayoutParams(
+            dp(width + 16), WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            // Ohne FLAG_NOT_TOUCHABLE: damit begrenzt Android 12+ fremde Overlays auf 80 % Deckkraft (durchscheinend).
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
+            PixelFormat.TRANSLUCENT,
+        ).apply { gravity = Gravity.TOP or side }
+        val root = android.widget.FrameLayout(app)
+        // Eine Kachel: Bild-in-Bild, Balken und Mitteilungen ohne Abstand, gleiche Breite, gemeinsamer Hintergrund
+        val t = LinearLayout(app).apply {
             orientation = LinearLayout.VERTICAL
-            gravity = if (corner == 1 || corner == 3 || corner == 5) Gravity.END else Gravity.START
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                // Ohne FLAG_NOT_TOUCHABLE: damit begrenzt Android 12+ fremde Overlays auf 80 % Deckkraft (durchscheinend).
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT,
-            ).apply {
-                // 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts, 4 links mittig, 5 rechts mittig
-                gravity = when (corner) { 4 -> Gravity.CENTER_VERTICAL or Gravity.START; 5 -> Gravity.CENTER_VERTICAL or Gravity.END
-                    else -> (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END) }
-                x = dp(16); y = if (corner >= 4) 0 else dp(16)
-            }
-            // Eine Kachel: Bild-in-Bild, Balken und Mitteilungen ohne Abstand, gleiche Breite, gemeinsamer Hintergrund
             background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
             clipToOutline = true
-            val slot = android.widget.FrameLayout(app)
-            val bb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
-            val tb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
-            val order = if (corner == 2 || corner == 3) listOf(tb, bb, slot) else listOf(slot, bb, tb)
-            order.forEach { addView(it, LinearLayout.LayoutParams(dp(cardWidthDp(app)), ViewGroup.LayoutParams.WRAP_CONTENT)) }
-            cardSlot = slot; barBox = bb; toastBox = tb
-            try { wm.addView(this, lp) } catch (e: Exception) { Log.w(TAG, "Einblenden", e); return }
-            window = this; shownCorner = corner
         }
-        // Feste Bereiche (Bild-in-Bild an der Ecke, Balken und Mitteilungen davon weg); nur deren Inhalt wechselt,
-        // sonst startet das Kamerabild bei jedem Neuaufbau neu.
-        val slot = cardSlot!!
-        if (card == null) slot.removeAllViews()
-        else if (card!!.parent !== slot) { (card!!.parent as? ViewGroup)?.removeView(card); slot.removeAllViews(); slot.addView(card) }
-        slot.visibility = if (card != null) View.VISIBLE else View.GONE
-        val bottom = corner == 2 || corner == 3
-        fun fill(box: LinearLayout, views: List<View>) {
-            box.removeAllViews()
-            views.forEach { v -> box.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
-            box.visibility = if (views.isEmpty()) View.GONE else View.VISIBLE
+        val slot = android.widget.FrameLayout(app).apply { visibility = View.GONE }
+        val bb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
+        val tb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
+        val order = if (corner == 2 || corner == 3) listOf(tb, bb, slot) else listOf(slot, bb, tb)
+        order.forEach { t.addView(it, LinearLayout.LayoutParams(dp(width), ViewGroup.LayoutParams.WRAP_CONTENT)) }
+        // 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts, 4 links mittig, 5 rechts mittig
+        root.addView(t, android.widget.FrameLayout.LayoutParams(dp(width), ViewGroup.LayoutParams.WRAP_CONTENT,
+            (if (corner >= 4) Gravity.CENTER_VERTICAL else if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or side).apply {
+            if (side == Gravity.END) marginEnd = dp(16) else marginStart = dp(16)
+            topMargin = if (corner >= 4) 0 else dp(16); bottomMargin = topMargin
+        })
+        try { wm.addView(root, lp) } catch (e: Exception) { Log.w(TAG, "Einblenden", e); return false }
+        window = root; tile = t; cardSlot = slot; barBox = bb; toastBox = tb
+        shownCorner = corner; shownWidth = width; leaving = false
+        return true
+    }
+
+    /** Hinausgleiten und erst danach das Fenster entfernen. */
+    private fun leave() {
+        val t = tile ?: return
+        if (leaving) return
+        leaving = true
+        t.animate().cancel()
+        t.animate().translationX(offX(shownCorner, shownWidth)).alpha(0f).setDuration(OUT_MS).setInterpolator(easeIn).setStartDelay(0)
+            .withEndAction { if (leaving && tile === t) removeWindow() }.start()
+    }
+
+    /** Gleicht die Zeilen eines Bereichs ab: neue klappen auf, alte zu, bleibende bekommen nur neuen Text und Fortschritt. */
+    private fun sync(box: LinearLayout, rows: LinkedHashMap<String, Row>, want: List<Triple<String, Pair<String, String>, Int?>>, note: Boolean, animate: Boolean) {
+        rows.entries.filter { e -> want.none { it.first == e.key } }.forEach { (k, r) ->
+            rows.remove(k)
+            collapse(r.view) { box.removeView(r.view) }
         }
-        fill(barBox!!, bars.values.map { row(it.icon, it.text, it.progress, false) })
-        fill(toastBox!!, toasts.map { row(it.first, it.second, null, true) }.let { if (bottom) it.reversed() else it })
+        var at = 0
+        for ((key, content, progress) in want) {
+            val (icon, text) = content
+            var r = rows[key]
+            if (r != null && (r.bar == null) != (progress == null)) { rows.remove(key); box.removeView(r.view); r = null }
+            if (r == null) {
+                r = row(icon, text, progress, note)
+                rows[key] = r
+                box.addView(r.view, at.coerceAtMost(box.childCount), LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                if (animate) expand(r.view)
+            } else {
+                if (r.label.text != text) r.label.text = text
+                if (progress != null && r.bar?.progress != progress) r.bar?.setProgress(progress, true)
+            }
+            at = box.indexOfChild(r.view) + 1
+        }
+    }
+
+    // ------------------------------------------------------------------ Auf- und Zuklappen
+
+    /** Laufende Höhen-Animation je Ansicht. */
+    private val heights = java.util.WeakHashMap<View, ValueAnimator>()
+
+    private fun stopHeight(v: View) { heights.remove(v)?.let { it.removeAllListeners(); it.cancel() }; v.alpha = 1f }
+
+    private fun animateHeight(v: View, from: Int, to: Int, ms: Long, end: () -> Unit) {
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = ms; a.interpolator = easeOut
+        a.addUpdateListener {
+            val f = it.animatedValue as Float
+            v.layoutParams = v.layoutParams.apply { height = (from + (to - from) * f).toInt().coerceAtLeast(1) }
+            v.alpha = if (to > from) f else 1f - f
+        }
+        a.addListener(object : AnimatorListenerAdapter() { override fun onAnimationEnd(x: Animator) { heights.remove(v); end() } })
+        heights[v] = a
+        a.start()
+    }
+
+    private fun expand(v: View) {
+        stopHeight(v)
+        v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT }
+        v.measure(View.MeasureSpec.makeMeasureSpec(dp(shownWidth), View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+        val h = v.measuredHeight
+        v.layoutParams = v.layoutParams.apply { height = 1 }; v.alpha = 0f
+        animateHeight(v, 0, h, IN_MS) { v.alpha = 1f; v.layoutParams = v.layoutParams.apply { height = ViewGroup.LayoutParams.WRAP_CONTENT } }
+    }
+
+    private fun collapse(v: View, end: () -> Unit) {
+        val h = v.height
+        stopHeight(v)
+        if (h <= 0) { v.visibility = View.GONE; end(); return }
+        animateHeight(v, h, 0, OUT_MS) { v.visibility = View.GONE; v.alpha = 1f; end() }
     }
 
     private fun removeWindow() {
         val w = window ?: return
-        (card?.parent as? ViewGroup)?.removeView(card)
+        tile?.animate()?.withEndAction(null)?.cancel()
+        cardSlot?.let { stopHeight(it); it.removeAllViews() }
+        (barRows.values + toastRows.values).forEach { stopHeight(it.view) }
+        barRows.clear(); toastRows.clear()
         runCatching { App.instance.getSystemService(WindowManager::class.java).removeView(w) }
-        window = null; shownCorner = -1; cardSlot = null; barBox = null; toastBox = null
+        window = null; tile = null; leaving = false; shownCorner = -1; shownWidth = 0; cardSlot = null; barBox = null; toastBox = null
     }
 
     /** Eine Zeile der Kachel: Symbol, Text, darunter ggf. ein dünner Fortschritt; Mitteilungen etwas heller hinterlegt. */
-    private fun row(icon: String, text: String, progress: Int?, note: Boolean): View = LinearLayout(App.instance).apply {
-        orientation = LinearLayout.VERTICAL
-        if (note) setBackgroundColor(Color.argb(255, 44, 47, 58))
-        addView(LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(9), dp(5), dp(9), if (progress != null) dp(3) else dp(5))
-            addView(android.widget.ImageView(context).apply { setImageDrawable(IslandIcon(icon, Color.WHITE)) }, LinearLayout.LayoutParams(dp(14), dp(14)))
-            addView(TextView(context).apply {
-                this.text = text; setTextColor(Color.WHITE); textSize = 12f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
-        })
-        if (progress != null) addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+    private fun row(icon: String, text: String, progress: Int?, note: Boolean): Row {
+        val ctx = App.instance
+        val label = TextView(ctx).apply { this.text = text; setTextColor(Color.WHITE); textSize = 12f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END }
+        val bar = if (progress == null) null else ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; this.progress = progress
             progressTintList = ColorStateList.valueOf(Color.WHITE)
             progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
-        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { setMargins(dp(9), 0, dp(9), dp(5)) })
+        }
+        val v = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            if (note) setBackgroundColor(Color.argb(255, 44, 47, 58))
+            addView(LinearLayout(ctx).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(9), dp(5), dp(9), if (progress != null) dp(3) else dp(5))
+                addView(android.widget.ImageView(ctx).apply { setImageDrawable(IslandIcon(icon, Color.WHITE)) }, LinearLayout.LayoutParams(dp(14), dp(14)))
+                addView(label, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
+            })
+            if (bar != null) addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { setMargins(dp(9), 0, dp(9), dp(5)) })
+        }
+        return Row(v, label, bar)
     }
 
     fun hm(min: Int) = "%d:%02d".format(min / 60, min % 60)

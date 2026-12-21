@@ -79,7 +79,7 @@ fun BambuDialog(app: App, p: BambuPrinter, onDismiss: () -> Unit) {
         }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Row(Modifier.background(BS.Panel, RoundedCornerShape(28.dp)).padding(28.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+        Row(Modifier.popIn().background(BS.Panel, RoundedCornerShape(28.dp)).padding(28.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             // Kamera links, 16:9
             AndroidView(
                 factory = { ctx -> BambuCameraView(ctx) },

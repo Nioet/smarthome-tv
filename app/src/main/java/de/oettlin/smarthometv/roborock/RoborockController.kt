@@ -20,7 +20,7 @@ import java.security.SecureRandom
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
-data class RoborockDevice(val duid: String, val name: String, val online: Boolean, val state: Int?, val battery: Int?, val error: Int?, val raw: String)
+data class RoborockDevice(val duid: String, val name: String, val online: Boolean, val state: Int?, val battery: Int?, val error: Int?, val raw: String) : java.io.Serializable
 
 data class RoborockState(
     val configured: Boolean = false,
@@ -29,7 +29,7 @@ data class RoborockState(
     val devices: List<RoborockDevice> = emptyList(),
     val updated: Long = 0,
     val error: String? = null,
-)
+) : java.io.Serializable
 
 /** Zustandscodes (python-roborock, RoborockStateCode). */
 fun roborockStateName(code: Int?): String = when (code) {

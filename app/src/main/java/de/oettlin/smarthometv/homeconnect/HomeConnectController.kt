@@ -17,7 +17,7 @@ import java.net.URL
 import java.net.URLEncoder
 
 /** Laufende Anmeldung: Code, den man am Handy eingibt. */
-data class HcLogin(val userCode: String, val verifyUri: String, val verifyUriComplete: String)
+data class HcLogin(val userCode: String, val verifyUri: String, val verifyUriComplete: String) : java.io.Serializable
 
 /** Erinnerungen (Entkalken, Reinigen …) sind keine Störung. */
 fun isReminder(key: String): Boolean {
@@ -25,7 +25,7 @@ fun isReminder(key: String): Boolean {
     return listOf("DescalingIn", "CleaningIn", "CalcNCleanIn", "ShouldBe", "WaterFilterShouldBeChanged").any { s.startsWith(it) || s.contains(it) }
 }
 
-data class HcAppliance(val haId: String, val name: String, val brand: String, val type: String, val connected: Boolean)
+data class HcAppliance(val haId: String, val name: String, val brand: String, val type: String, val connected: Boolean) : java.io.Serializable
 
 /** Ein beliebiges Home-Connect-Gerät (Geschirrspüler, Waschmaschine …) mit den allgemeinen Werten. */
 data class HcDevice(
@@ -39,7 +39,7 @@ data class HcDevice(
     val remaining: Int? = null,   // Sekunden
     val door: String? = null,
     val finished: Boolean = false,
-) {
+) : java.io.Serializable {
     val isOn get() = power?.endsWith(".On") == true
     val running get() = operation?.endsWith(".Run") == true
 }
@@ -47,6 +47,7 @@ data class HcDevice(
 data class HcState(
     val configured: Boolean = false,
     val loggedIn: Boolean = false,
+    val loaded: Boolean = false,        // Werte aller Geräte einmal vollständig geladen
     val login: HcLogin? = null,
     val appliance: HcAppliance? = null,
     val coffeeMakers: List<HcAppliance> = emptyList(), // alle Kaffeevollautomaten im Konto
@@ -63,7 +64,7 @@ data class HcState(
     val dismissed: Set<String> = emptySet(),           // vom Nutzer weggedrückt
     val error: String? = null,
     val secretCheck: String? = null, // Ergebnis der Prüfung des Client Secret
-) {
+) : java.io.Serializable {
     val isOn get() = power?.endsWith(".On") == true
     val running get() = operation?.endsWith(".Run") == true
     /** Aktive Meldungen (Wassertank leer usw.). */
@@ -228,6 +229,7 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
                     if (_state.value.appliance == null) findAppliance() ?: return@launch
                     loadAll()
                     freshAt = System.currentTimeMillis()
+                    update { it.copy(loaded = true) }
                     backoff = 30_000L
                     stream() // läuft, bis die Verbindung abreißt
                 } catch (e: Exception) {
@@ -350,8 +352,14 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
         val value = if (on) "BSH.Common.EnumType.PowerState.On"
             else if (d.appliance.type == "CoffeeMaker") "BSH.Common.EnumType.PowerState.Standby" else "BSH.Common.EnumType.PowerState.Off"
         applyDevice(ha, "BSH.Common.Setting.PowerState", value)
-        api("PUT", "/api/homeappliances/$ha/settings/BSH.Common.Setting.PowerState",
-            JSONObject().put("data", JSONObject().put("key", "BSH.Common.Setting.PowerState").put("value", value)).toString())
+        try {
+            api("PUT", "/api/homeappliances/$ha/settings/BSH.Common.Setting.PowerState",
+                JSONObject().put("data", JSONObject().put("key", "BSH.Common.Setting.PowerState").put("value", value)).toString())
+        } catch (e: Exception) {
+            applyDevice(ha, "BSH.Common.Setting.PowerState", d.power)
+            de.oettlin.smarthometv.SwitchFeedback.fail("hc:$ha")
+            throw e
+        }
     }
 
     /** Einmal alles laden (nach dem Start und nach jedem Neuverbinden): wenige Anfragen. */
@@ -482,6 +490,7 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
             Log.d(TAG, "PowerState gesetzt: $value")
         } catch (e: Exception) {
             update { it.copy(power = before) }
+            _state.value.appliance?.haId?.let { ha -> de.oettlin.smarthometv.SwitchFeedback.fail("hc:$ha") }
             throw e
         }
         // Den tatsächlichen Zustand nachlesen (die Maschine spült erst und braucht etwas)

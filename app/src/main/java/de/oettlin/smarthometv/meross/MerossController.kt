@@ -34,7 +34,7 @@ data class MerossChannel(
     /** Current power in watts, null when the device has no power meter (e.g. MSS310 has one, MSS110 not). */
     val power: Double?,
     val reachable: Boolean,
-) {
+) : java.io.Serializable {
     val key get() = "$host/$channel"
 }
 
@@ -46,7 +46,7 @@ data class MerossState(
     val keyBusy: Boolean = false,
     val keyMessage: String? = null,
     val mfaNeeded: Boolean = false,
-)
+) : java.io.Serializable
 
 /** What we learn once per device: model, how many outlets, which protocol variant, whether it can measure power. */
 private data class DeviceInfo(val type: String, val channels: Int, val toggleX: Boolean, val hasPower: Boolean)
@@ -129,6 +129,8 @@ class MerossController(private val prefs: Prefs, private val scope: CoroutineSco
                 }
             } catch (e: Exception) {
                 Log.w(TAG, "Schalten", e)
+                de.oettlin.smarthometv.SwitchFeedback.fail("meross:${channel.key}")
+                _state.value = _state.value.copy(channels = _state.value.channels.map { if (it.key == channel.key) it.copy(on = !on) else it })
                 _state.value = _state.value.copy(error = "${channel.host}: ${e.message ?: "Schalten fehlgeschlagen"}")
             }
             delay(300)

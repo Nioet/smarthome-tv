@@ -95,7 +95,12 @@ public final class DehumidifierProtocol {
     }
 
     /** Ausgewerteter Gerätestatus. */
-    public static final class Status {
+    public static final class Status implements java.io.Serializable, Cloneable {
+        /** Kopie, um einen Schaltbefehl sofort anzuzeigen. */
+        public Status copy() {
+            try { return (Status) clone(); } catch (CloneNotSupportedException e) { throw new AssertionError(e); }
+        }
+
         public boolean on;
         public int mode;
         public int fanSpeed;

@@ -32,7 +32,7 @@ data class AirGuard(
     val pm10: Double? = null,          // µg/m³
     val temperature: Double? = null,   // °C
     val humidity: Double? = null,      // %
-)
+) : java.io.Serializable
 
 data class SonoffState(
     val configured: Boolean = false,
@@ -40,7 +40,7 @@ data class SonoffState(
     val updated: Long = 0,
     val rawKeys: String = "",   // for troubleshooting: which fields the cloud returned
     val error: String? = null,
-)
+) : java.io.Serializable
 
 // ============================================================================
 // Controller
