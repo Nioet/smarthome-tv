@@ -213,6 +213,12 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
 
     // ---------------------------------------------------------------- Gerät und Ereignisse
 
+    /** Zeitpunkt, zu dem zuletzt alle Geräte frisch geladen wurden (für die Einblendungen nach dem Aufwachen). */
+    @Volatile var freshAt = 0L
+
+    /** Bildschirm wieder an: Der Ereigniskanal kann im Standby tot sein, ohne dass es auffällt – sofort neu verbinden und laden. */
+    fun wake() { if (_state.value.loggedIn) start() }
+
     fun start() {
         job?.cancel()
         job = scope.launch {
@@ -221,6 +227,7 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
                 try {
                     if (_state.value.appliance == null) findAppliance() ?: return@launch
                     loadAll()
+                    freshAt = System.currentTimeMillis()
                     backoff = 30_000L
                     stream() // läuft, bis die Verbindung abreißt
                 } catch (e: Exception) {
@@ -384,7 +391,7 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
         c.setRequestProperty("Authorization", "Bearer ${token()}")
         c.setRequestProperty("Accept", "text/event-stream")
         c.connectTimeout = 15_000
-        c.readTimeout = 5 * 60_000 // Keep-Alive kommt etwa alle 55 s
+        c.readTimeout = 90_000 // Keep-Alive kommt etwa alle 55 s: länger still = Verbindung tot
         if (c.responseCode == 401) { token(force = true); throw IOException("Token erneuert") }
         if (c.responseCode !in 200..299) throw HttpError(c.responseCode, c.errorStream?.bufferedReader()?.readText() ?: "")
         // Der offene Kanal sagt nichts darüber, ob die Maschine online ist (das melden CONNECTED/DISCONNECTED)

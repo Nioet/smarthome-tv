@@ -70,6 +70,8 @@ object Island {
 
     /** Vorschau aus den Einstellungen: auch zeigen, wenn die App vorne ist. */
     @Volatile var forceUntil = 0L
+    /** Bildschirm zuletzt eingeschaltet: bis Home Connect frisch geladen hat, keine (veralteten) Gerätebalken. */
+    @Volatile var wokeAt = 0L
     @Volatile var appInFront = false
         set(v) { field = v; main.post { render() } }
 
@@ -136,7 +138,10 @@ object Island {
         var battFull = false; var battLow = false
         var tank = false
 
-        fun say(kind: String, icon: String, text: String) { if (!first) toast(app, kind, text, icon = icon) }
+        val startedAt = System.currentTimeMillis()
+        /** Nach Start oder Aufwachen kommen die Daten nach und nach: so lange nur den Stand merken, nichts melden. */
+        fun settling() = System.currentTimeMillis().let { it - startedAt < 45_000 || it - wokeAt < 45_000 }
+        fun say(kind: String, icon: String, text: String) { if (!first && !settling()) toast(app, kind, text, icon = icon) else Log.i(TAG, "gemerkt: $text") }
 
         fun tick() {
             val out = ArrayList<Bar>()
@@ -144,7 +149,9 @@ object Island {
 
             // Home Connect: Spülmaschine, Waschmaschine, Trockner …
             val hc = app.homeConnect.state.value
-            if (m.homeConnect && hc.loggedIn) {
+            // Nach dem Aufwachen ist der Stand evtl. alt (Standby): erst zeigen und vergleichen, wenn frisch geladen
+            val hcFresh = app.homeConnect.freshAt >= wokeAt || System.currentTimeMillis() - wokeAt > 60_000
+            if (m.homeConnect && hc.loggedIn && hcFresh) {
                 val coffeeId = hc.appliance?.haId
                 for ((id, d) in hc.devices) {
                     if (id == coffeeId || d.appliance.type == "CoffeeMaker") continue
@@ -172,7 +179,8 @@ object Island {
                     else if (op == "Run" && prog != null && prog != coffeeProg && !rinsing) say(Kind.COFFEE, "coffee", de.oettlin.smarthometv.ui.drinkName(prog) + " …")
                     if (hc.isOn && op == "Ready" && (coffeeOp == "Run" && coffeeProg?.let { "Rinsing" in it } != false || !coffeeOn)) say(Kind.COFFEE, "coffee", "Bereit")
                     if (coffeeOp == "Run" && op != "Run" && coffeeProg != null && "Rinsing" !in coffeeProg!!) say(Kind.COFFEE, "coffee", "${de.oettlin.smarthometv.ui.drinkName(coffeeProg)} fertig")
-                    val now = hc.activeAlerts.toSet()
+                    // Programm-Ereignisse (z. B. ProgramFinished) sind keine Meldungen; „… fertig“ kommt oben
+                    val now = hc.activeAlerts.filterNot { "Event.Program" in it || it.endsWith("ProgramFinished") || it.endsWith("ProgramAborted") }.toSet()
                     (now - coffeeAlerts).forEach { say(Kind.COFFEE, "coffee", de.oettlin.smarthometv.ui.alertName(it)) }
                     if (hcConnected["coffee"] == true && !hc.appliance.connected) say(Kind.ALERTS, "coffee", "Offline")
                     hcConnected["coffee"] = hc.appliance.connected

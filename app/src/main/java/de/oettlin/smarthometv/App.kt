@@ -118,6 +118,14 @@ class App : Application() {
             if (name != null && prefs.homekitEnabled && prefs.hcHomeKit && BridgeService.current?.coffeeName != name) BridgeService.restart(this)
         }
         BridgeService.start(this)
+        // Bildschirm an (TV aus dem Standby): Verbindungen können tot sein, alles sofort frisch laden
+        registerReceiver(object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: android.content.Context, i: android.content.Intent) {
+                de.oettlin.smarthometv.overlay.Island.wokeAt = System.currentTimeMillis()
+                homeConnect.wake()
+                bambu.refreshNow()
+            }
+        }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON))
         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)
         de.oettlin.smarthometv.overlay.Island.apply(this)
         watchSummary()
