@@ -56,6 +56,9 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
     /** Zeit des letzten Bildes (oder des Starts); der Wächter baut die Verbindung neu auf, wenn zu lange nichts kommt. */
     @Volatile private var lastFrameAt = 0L
     private var watchdog: Runnable? = null
+    private var printer: BambuPrinter? = null
+    /** Neuverbindungen ohne Bild in Folge; danach hilft beim P3C nur Kammerlicht kurz aus und wieder an. */
+    private var stalls = 0
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -67,6 +70,7 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
     /** Zeigt das Bild des Druckers; ruft man es erneut mit demselben Drucker auf, läuft der Strom einfach weiter. */
     fun show(p: BambuPrinter) {
         lightOff = p.light == false
+        printer = p
         // Licht gehört dazu: der P3C sendet bei ausgeschaltetem Kammerlicht keine Bilder, beim Einschalten neu versuchen
         val key = "${p.serial}|${p.ip}|${p.rtspUrl}|${p.accessCode}|${p.light}"
         if (key == shownKey) return
@@ -171,7 +175,7 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
             var lastPts = 0L
             val ptsGaps = IntArray(6)
             p.setVideoFrameMetadataListener { pts, releaseTimeNs, _, _ ->
-                lastFrameAt = android.os.SystemClock.elapsedRealtime()
+                lastFrameAt = android.os.SystemClock.elapsedRealtime(); stalls = 0
                 synchronized(stats) {
                     val now = System.nanoTime()
                     if (stats[4] != 0L) {
@@ -205,6 +209,17 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
                     if (exo !== p || shownKey != key) return
                     if (android.os.SystemClock.elapsedRealtime() - lastFrameAt > 12_000) {
                         Log.i(TAG, "Seit 12 s kein Bild – verbinde neu")
+                        stalls++
+                        // Die Kamera des P3C bleibt manchmal stehen, obwohl das Licht an ist; Licht aus/an weckt sie zuverlässig
+                        val pr = printer
+                        val now = android.os.SystemClock.elapsedRealtime()
+                        if (stalls >= 2 && pr != null && pr.light == true && pr.online && now - lastLightKick > 120_000) {
+                            lastLightKick = now; stalls = 0
+                            Log.i(TAG, "Kamera hängt – Kammerlicht kurz aus und wieder an")
+                            val b = de.oettlin.smarthometv.App.instance.bambu
+                            b.setLight(pr, false)
+                            main.postDelayed({ b.setLight(pr, true) }, 3_000)
+                        }
                         if (gotFrame) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Die Kamera sendet gerade kein Bild")
                         exo?.release(); exo = null; tunnel?.close(); tunnel = null
                         playRtsps(ip, code, path, fmtp)
@@ -229,6 +244,8 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
 
     companion object {
         private const val TAG = "BambuKamera"
+        /** Zuletzt das Licht zum Wecken geschaltet (für alle Ansichten gemeinsam, höchstens alle 2 min). */
+        @Volatile private var lastLightKick = 0L
         private val fmtpCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     }
 }
