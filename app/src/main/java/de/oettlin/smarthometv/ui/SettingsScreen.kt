@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Hub
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.LocalCafe
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.MeetingRoom
@@ -222,6 +223,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Header("Apple Home")
                 PageRow("HomeKit-Brücke", if (modules.homekit) (if (bridge.paired) "Verbunden" else "Bereit") else "Aus", rowMod("homekit")) { lastPage = "homekit"; page = "homekit" }
                 Header("Allgemein")
+                PageRow("Einblendungen", if (prefs.islandOn) "An" else "Kino-Modus (aus)", rowMod("island")) { lastPage = "island"; page = "island" }
                 PageRow("Darstellung", if (prefs.tilesPerRow == 0) "Automatisch" else "${prefs.tilesPerRow} Kacheln pro Reihe", rowMod("display")) { lastPage = "display"; page = "display" }
                 PageRow("Räume", "${de.oettlin.smarthometv.orderedRooms(app).size}", rowMod("rooms")) { lastPage = "rooms"; page = "rooms" }
                 PageRow("Geräte", "", rowMod("devices")) { lastPage = "devices"; page = "devices" }
@@ -493,6 +495,48 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Note("Erste Stufe: Zustand und Akku aus der Roborock-Cloud, alle 20 Minuten. Steuern kommt später.")
                 Note(robo.error?.let { "Letzter Fehler: $it" }, warn = true)
             }
+            }
+
+            if (page == "island") {
+                val I = de.oettlin.smarthometv.overlay.Island
+                var on by remember { mutableStateOf(prefs.islandOn) }
+                ToggleRow("Einblendungen über anderen Apps", on) { on = it; de.oettlin.smarthometv.bambu.PrinterOverlay.toggle(app, it) }
+                Note("Aus ist der Kino-Modus: kein Bild-in-Bild, keine Balken, keine Mitteilungen. Schalten geht auch per Taste (Best Seat Helper: Broadcast de.oettlin.smarthometv.action.TOGGLE_PIP) oder im Kontrollzentrum von Best Seat.")
+                if (!overlayOk) {
+                    ActionRow("Einblenden über anderen Apps erlauben") {
+                        scope.launch {
+                            overlayMsg = runCatching { BackgroundAccess.shell(context, "cmd appops set ${context.packageName} SYSTEM_ALERT_WINDOW allow") }.fold({ "" }, { "Nicht möglich: ${it.message}" })
+                            overlayOk = android.provider.Settings.canDrawOverlays(context)
+                            if (overlayOk) I.apply(app)
+                        }
+                    }
+                    Note(overlayMsg.ifBlank { "Dafür braucht die App das Recht, über anderen Apps einzublenden." }, warn = overlayMsg.isNotBlank())
+                }
+                if (on) {
+                    val corners = listOf("Oben links", "Oben rechts", "Unten links", "Unten rechts", "Links mittig", "Rechts mittig")
+                    val cycle = listOf(0, 1, 5, 3, 2, 4)
+                    var corner by remember { mutableStateOf(corners[prefs.bambuPipCorner.coerceIn(0, 5)]) }
+                    PageRow("Position", corner, Modifier) {
+                        prefs.bambuPipCorner = cycle[(cycle.indexOf(prefs.bambuPipCorner.coerceIn(0, 5)) + 1) % cycle.size]; corner = corners[prefs.bambuPipCorner]
+                        de.oettlin.smarthometv.bambu.PrinterOverlay.apply(app); I.apply(app)
+                    }
+                    Header("Was eingeblendet wird")
+                    var off by remember { mutableStateOf(prefs.islandOff) }
+                    for (k in de.oettlin.smarthometv.overlay.Island.Kind.ALL) {
+                        ToggleRow(de.oettlin.smarthometv.overlay.Island.Kind.title(k), k !in off) { v -> off = if (v) off - k else off + k; prefs.islandOff = off; I.apply(app) }
+                        if (k == de.oettlin.smarthometv.overlay.Island.Kind.PRICE && k !in off) {
+                            var ct by remember { mutableStateOf(prefs.islandPriceCt) }
+                            PageRow("Günstig unter", "$ct ct", Modifier) { val l = listOf(10, 15, 20, 25, 30); prefs.islandPriceCt = l[(l.indexOf(ct) + 1) % l.size]; ct = prefs.islandPriceCt }
+                        }
+                        if (k == de.oettlin.smarthometv.overlay.Island.Kind.SOLAR && k !in off) {
+                            var w by remember { mutableStateOf(prefs.islandSolarW) }
+                            PageRow("Überschuss ab", if (w >= 1000) "${w / 1000} kW" else "$w W", Modifier) { val l = listOf(500, 1000, 2000, 3000); prefs.islandSolarW = l[(l.indexOf(w) + 1) % l.size]; w = prefs.islandSolarW }
+                        }
+                    }
+                    ToggleRow("Nachts keine Mitteilungen (23–7 Uhr)", prefs.islandQuiet) { prefs.islandQuiet = it }
+                    ActionRow("Beispiel jetzt zeigen", enabled = overlayOk) { I.test(app) }
+                    Note("Das Bild-in-Bild des Druckers stellst du unter Bambu Lab ein. Balken erscheinen nur, solange etwas läuft; Mitteilungen bleiben etwa 6 Sekunden. Solange Smarthome TV vorne ist, bleibt alles aus.")
+                }
             }
 
             if (page == "display") {
@@ -882,7 +926,7 @@ private fun RoomEditor(app: App, room: String, onRenamed: (String) -> Unit, onDo
 private fun pageTitle(page: String) = when (page) {
     "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "bambu" -> "Bambu Lab"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "devices" -> "Geräte"; "pin" -> "Sicherheit"
-    "backup" -> "Backup"; "display" -> "Darstellung"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
+    "backup" -> "Backup"; "display" -> "Darstellung"; "island" -> "Einblendungen"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
 
 /** Großes Symbol links (wie Best Seat) für eine Seite bzw. die ausgewählte Zeile der Übersicht. */
@@ -900,6 +944,7 @@ private fun pageIcon(page: String): androidx.compose.ui.graphics.vector.ImageVec
     "bambu" -> Icons.Rounded.Print
     "homekit" -> Icons.Rounded.Home
     "display" -> Icons.Rounded.GridView
+    "island" -> Icons.Rounded.Notifications
     "rooms" -> Icons.Rounded.MeetingRoom
     "devices" -> Icons.Rounded.Devices
     "pin" -> Icons.Rounded.Lock
@@ -923,6 +968,7 @@ private fun pageDescription(page: String) = when (page) {
     "bambu" -> "3D-Drucker von Bambu Lab: Fortschritt, Kamera, Steuern und Bild-in-Bild beim Fernsehen."
     "homekit" -> "Geräte dieser App in Apple Home zeigen."
     "display" -> "Kacheln pro Reihe auf der Startseite."
+    "island" -> "Bild-in-Bild, Live-Balken und kurze Mitteilungen über anderen Apps, wie eine Dynamic Island."
     "rooms" -> "Räume umbenennen, anordnen, ausblenden oder anlegen."
     "devices" -> "Geräte einem Raum zuordnen oder ausblenden."
     "pin" -> "Einstellungen mit einem PIN schützen."

@@ -45,6 +45,8 @@ class CameraCheck : BroadcastReceiver() {
             App.instance.bambu.state.value.printers.forEach { App.instance.bambu.setLight(it, intent0!!.getBooleanExtra("set_light", false)) }
             log("Licht gesetzt: ${intent0!!.getBooleanExtra("set_light", false)}"); Thread.sleep(3000); return
         }
+        intent0?.getStringExtra("toast")?.let { de.oettlin.smarthometv.overlay.Island.toast(App.instance, intent0!!.getStringExtra("kind") ?: "coffee", it, intent0!!.getBooleanExtra("force", false)); log("Mitteilung: $it"); return }
+        if (intent0?.getBooleanExtra("demo", false) == true) { de.oettlin.smarthometv.overlay.Island.demo(App.instance); log("Beispiel-Balken"); return }
         if (intent0?.getBooleanExtra("pip", false) == true) { log("Bild-in-Bild-Vorschau"); PrinterOverlay.preview(App.instance); return }
         val printers = App.instance.bambu.state.value.printers.filter { serial == null || it.serial == serial }
         log("Start: ${printers.size} Drucker, Cloud verbunden=${App.instance.bambu.state.value.connected}")

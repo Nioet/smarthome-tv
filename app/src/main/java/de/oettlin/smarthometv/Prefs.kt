@@ -257,6 +257,24 @@ class Prefs(context: Context) {
     var bambuPipLast: String
         get() = raw.getString("bambu_pip_last", "print") ?: "print"
         set(v) = raw.edit().putString("bambu_pip_last", v).apply()
+    /** Hauptschalter aller Einblendungen über anderen Apps (aus = Kino-Modus, auch per Taste). */
+    var islandOn: Boolean
+        get() = raw.getBoolean("island_on", true)
+        set(v) = raw.edit().putBoolean("island_on", v).apply()
+    /** Abgeschaltete Arten von Einblendungen (siehe Island.Kind). */
+    var islandOff: Set<String>
+        get() = raw.getStringSet("island_off", emptySet()) ?: emptySet()
+        set(v) = raw.edit().putStringSet("island_off", v).apply()
+    var islandPriceCt: Int
+        get() = raw.getInt("island_price_ct", 20)
+        set(v) = raw.edit().putInt("island_price_ct", v).apply()
+    var islandSolarW: Int
+        get() = raw.getInt("island_solar_w", 1000)
+        set(v) = raw.edit().putInt("island_solar_w", v).apply()
+    /** Keine Mitteilungen nachts (23–7 Uhr). */
+    var islandQuiet: Boolean
+        get() = raw.getBoolean("island_quiet", true)
+        set(v) = raw.edit().putBoolean("island_quiet", v).apply()
     var bambuPipCamera: Boolean
         get() = raw.getBoolean("bambu_pip_camera", true)
         set(v) = raw.edit().putBoolean("bambu_pip_camera", v).apply()

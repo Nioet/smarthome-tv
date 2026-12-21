@@ -41,7 +41,7 @@ object PrinterOverlay {
     @Volatile private var until = 0L
     @Volatile private var forceUntil = 0L
     @Volatile var appInFront = false
-        set(v) { field = v; tick(App.instance) }
+        set(v) { field = v; de.oettlin.smarthometv.overlay.Island.appInFront = v; tick(App.instance) }
 
     fun apply(app: App) {
         job?.cancel(); job = null
@@ -68,24 +68,29 @@ object PrinterOverlay {
         }
     }
 
-    /** Schalter von außen (Best Seat): aus ↔ zuletzt gewählter Modus. Gibt den neuen Zustand zurück. */
+    /**
+     * Schalter von außen (Taste, Best Seat): Kino-Modus. Aus = alle Einblendungen aus (Bild-in-Bild, Balken, Mitteilungen),
+     * an = wieder an; war das Bild-in-Bild in den Einstellungen aus, kommt der zuletzt gewählte Modus zurück.
+     */
     fun toggle(app: App, on: Boolean? = null): Boolean {
         val p = app.prefs
-        val turnOn = on ?: (p.bambuPip == "off")
-        if (turnOn) { if (p.bambuPip == "off") p.bambuPip = p.bambuPipLast }
-        else { if (p.bambuPip != "off") p.bambuPipLast = p.bambuPip; p.bambuPip = "off" }
+        val turnOn = on ?: !p.islandOn
+        p.islandOn = turnOn
+        if (turnOn && p.bambuPip == "off") p.bambuPip = p.bambuPipLast
         apply(app)
+        de.oettlin.smarthometv.overlay.Island.apply(app)
         app.contentResolver.notifyChange(android.net.Uri.parse("content://de.oettlin.smarthometv.summary/pip"), null)
         return turnOn
     }
 
-    fun modeText(app: App): String = when (app.prefs.bambuPip) {
-        "print" -> "Während des Drucks"; "interval" -> "Alle ${app.prefs.bambuPipEvery} Minuten kurz"; else -> "Aus"
+    fun modeText(app: App): String = if (!app.prefs.islandOn) "Aus (Kino-Modus)" else when (app.prefs.bambuPip) {
+        "print" -> "Während des Drucks"; "interval" -> "Alle ${app.prefs.bambuPipEvery} Minuten kurz"; else -> "Nur Mitteilungen"
     }
 
     /** Zum Ausprobieren aus den Einstellungen: 20 s zeigen (auch wenn die App vorne ist). */
     fun preview(app: App) {
         forceUntil = System.currentTimeMillis() + SHORT_MS
+        de.oettlin.smarthometv.overlay.Island.forceUntil = forceUntil
         // Wie die Detailansicht: für die Vorschau das Kammerlicht einschalten (ohne Licht kein Bild) und danach wieder aus
         val p = pick(app)
         val turnedOn = p != null && p.light == false && p.ip != null && app.prefs.bambuPipCamera
@@ -101,7 +106,7 @@ object PrinterOverlay {
     private fun tick(app: App) {
         val printers = app.bambu.state.value.printers
         val now = System.currentTimeMillis()
-        val normal = app.prefs.bambuEnabled && app.prefs.bambuPip != "off" && !appInFront &&
+        val normal = app.prefs.islandOn && app.prefs.bambuEnabled && app.prefs.bambuPip != "off" && !appInFront &&
             (now < until || (app.prefs.bambuPip == "print" && printers.any { it.active }))
         val want = Settings.canDrawOverlays(app) && printers.isNotEmpty() && (now < forceUntil || normal)
         main.post { if (want) show(app) else hide() }
@@ -147,20 +152,8 @@ object PrinterOverlay {
             info.addView(b, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)))
             root.addView(info, android.widget.FrameLayout.LayoutParams(dp(w), android.widget.FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
             val corner = app.prefs.bambuPipCorner
-            val lp = WindowManager.LayoutParams(
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                // Ohne FLAG_NOT_TOUCHABLE: damit begrenzt Android 12+ fremde Overlays auf 80 % Deckkraft (durchscheinend).
-                // Tasten gehen wegen NOT_FOCUSABLE weiter an die App darunter, Berührungen außerhalb wegen NOT_TOUCH_MODAL.
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
-                PixelFormat.TRANSLUCENT,
-            ).apply {
-                // 0 oben links, 1 oben rechts, 2 unten links, 3 unten rechts, 4 links mittig, 5 rechts mittig
-                gravity = when (corner) { 4 -> Gravity.CENTER_VERTICAL or Gravity.START; 5 -> Gravity.CENTER_VERTICAL or Gravity.END
-                    else -> (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END) }
-                x = dp(16); y = if (corner >= 4) 0 else dp(16)
-            }
-            try { wm.addView(root, lp) } catch (e: Exception) { Log.w(TAG, "Einblenden", e); return }
+            // Fenster, Ecke und Kino-Modus regelt die Island (dort auch Balken und Mitteilungen)
+            de.oettlin.smarthometv.overlay.Island.setCard(root)
             view = root; camera = cam; title = t; status = s; bar = b
         }
         // Kamera nur, wenn gewünscht und im selben Netz
@@ -181,7 +174,7 @@ object PrinterOverlay {
     private fun hide() {
         val v = view ?: return
         camera?.release()
-        runCatching { App.instance.getSystemService(WindowManager::class.java).removeView(v) }
+        de.oettlin.smarthometv.overlay.Island.setCard(null)
         view = null; camera = null; title = null; status = null; bar = null; shownSerial = null
     }
 }

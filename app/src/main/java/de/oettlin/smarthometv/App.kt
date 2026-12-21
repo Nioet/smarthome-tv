@@ -119,6 +119,7 @@ class App : Application() {
         }
         BridgeService.start(this)
         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)
+        de.oettlin.smarthometv.overlay.Island.apply(this)
         watchSummary()
         watchBridgeDevices()
     }

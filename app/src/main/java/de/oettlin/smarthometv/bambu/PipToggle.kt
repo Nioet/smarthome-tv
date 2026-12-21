@@ -23,12 +23,9 @@ class PipToggle : BroadcastReceiver() {
 
         fun run(context: Context, intent: Intent) {
         val app = App.instance
-        if (!app.prefs.bambuEnabled) {
-            Toast.makeText(context, "Bambu Lab ist in Smarthome TV ausgeschaltet", Toast.LENGTH_SHORT).show(); return
-        }
         val on = PrinterOverlay.toggle(app, if (intent.hasExtra("on")) intent.getBooleanExtra("on", true) else null)
-        Toast.makeText(context, if (on) "Drucker-Bild-in-Bild an: ${PrinterOverlay.modeText(app)}" else "Drucker-Bild-in-Bild aus", Toast.LENGTH_SHORT).show()
-        if (on && app.bambu.state.value.printers.none { it.active }) PrinterOverlay.preview(app)
+        Toast.makeText(context, if (on) "Einblendungen an" else "Kino-Modus: Einblendungen aus", Toast.LENGTH_SHORT).show()
+        if (on && app.prefs.bambuEnabled && app.bambu.state.value.printers.isNotEmpty() && app.bambu.state.value.printers.none { it.active }) PrinterOverlay.preview(app)
     }
     }
 }

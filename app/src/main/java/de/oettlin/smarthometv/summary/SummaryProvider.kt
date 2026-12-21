@@ -27,7 +27,7 @@ class SummaryProvider : ContentProvider() {
         if (uri.lastPathSegment == "pip") {
             val app = de.oettlin.smarthometv.App.instance
             return MatrixCursor(arrayOf("on", "mode", "available")).apply {
-                addRow(arrayOf<Any>(if (app.prefs.bambuPip != "off") 1 else 0, de.oettlin.smarthometv.bambu.PrinterOverlay.modeText(app),
+                addRow(arrayOf<Any>(if (app.prefs.islandOn) 1 else 0, de.oettlin.smarthometv.bambu.PrinterOverlay.modeText(app),
                     if (app.prefs.bambuEnabled && app.bambu.state.value.printers.isNotEmpty()) 1 else 0))
                 context?.contentResolver?.let { setNotificationUri(it, uri) }
             }
