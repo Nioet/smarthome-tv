@@ -53,6 +53,9 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
     private var shownKey = ""
     @Volatile private var lightOff = false
     @Volatile private var gotFrame = false
+    /** Zeit des letzten Bildes (oder des Starts); der Wächter baut die Verbindung neu auf, wenn zu lange nichts kommt. */
+    @Volatile private var lastFrameAt = 0L
+    private var watchdog: Runnable? = null
 
     init {
         setBackgroundColor(Color.BLACK)
@@ -168,6 +171,7 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
             var lastPts = 0L
             val ptsGaps = IntArray(6)
             p.setVideoFrameMetadataListener { pts, releaseTimeNs, _, _ ->
+                lastFrameAt = android.os.SystemClock.elapsedRealtime()
                 synchronized(stats) {
                     val now = System.nanoTime()
                     if (stats[4] != 0L) {
@@ -191,11 +195,30 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
             // Verbindung steht, aber kein Bild (z. B. Kammerlicht aus): nach 8 s Hinweis statt leerem Feld
             gotFrame = false
             main.postDelayed({ if (exo === p && !gotFrame) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Die Kamera sendet gerade kein Bild") }, 8_000)
+            // Die Kamera des Druckers bleibt manchmal hängen (Verbindung steht, aber keine Bilder mehr) und erholt sich
+            // in derselben Sitzung nicht: nach 12 s ohne Bild neu verbinden, solange die Ansicht offen ist.
+            lastFrameAt = android.os.SystemClock.elapsedRealtime()
+            val key = shownKey
+            watchdog?.let { main.removeCallbacks(it) }
+            watchdog = object : Runnable {
+                override fun run() {
+                    if (exo !== p || shownKey != key) return
+                    if (android.os.SystemClock.elapsedRealtime() - lastFrameAt > 12_000) {
+                        Log.i(TAG, "Seit 12 s kein Bild – verbinde neu")
+                        if (gotFrame) text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Die Kamera sendet gerade kein Bild")
+                        exo?.release(); exo = null; tunnel?.close(); tunnel = null
+                        playRtsps(ip, code, path, fmtp)
+                        return
+                    }
+                    main.postDelayed(this, 3_000)
+                }
+            }.also { main.postDelayed(it, 3_000) }
         }
     }
 
     fun release() {
         shownKey = ""
+        watchdog?.let { main.removeCallbacks(it) }; watchdog = null
         jpegThread?.interrupt(); jpegThread = null
         exo?.release(); exo = null
         tunnel?.close(); tunnel = null

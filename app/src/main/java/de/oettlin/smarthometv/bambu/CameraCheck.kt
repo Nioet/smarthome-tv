@@ -42,8 +42,10 @@ class CameraCheck : BroadcastReceiver() {
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun run(serial: String?) {
         if (intent0?.hasExtra("set_light") == true) {
-            App.instance.bambu.state.value.printers.forEach { App.instance.bambu.setLight(it, intent0!!.getBooleanExtra("set_light", false)) }
-            log("Licht gesetzt: ${intent0!!.getBooleanExtra("set_light", false)}"); Thread.sleep(3000); return
+            // als Wahrheitswert (--ez) oder Text (--es) – Text "true" darf nicht als „aus“ ankommen
+            @Suppress("DEPRECATION") val on = intent0!!.extras?.get("set_light").toString().equals("true", true)
+            App.instance.bambu.state.value.printers.forEach { App.instance.bambu.setLight(it, on) }
+            log("Licht gesetzt: $on"); Thread.sleep(3000); return
         }
         intent0?.getStringExtra("toast")?.let { de.oettlin.smarthometv.overlay.Island.toast(App.instance, intent0!!.getStringExtra("kind") ?: "coffee", it, intent0!!.getBooleanExtra("force", false)); log("Mitteilung: $it"); return }
         if (intent0?.getBooleanExtra("demo", false) == true) { de.oettlin.smarthometv.overlay.Island.demo(App.instance); log("Beispiel-Balken"); return }
