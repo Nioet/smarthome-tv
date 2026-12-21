@@ -43,12 +43,29 @@ fun applianceType(type: String): Pair<String, ImageVector> = when (type) {
 
 private fun duration(sec: Int): String = if (sec >= 3600) "%d:%02d h".format(sec / 3600, sec / 60 % 60) else "${(sec + 59) / 60} min"
 
-private fun programName(key: String?) = key?.substringAfterLast('.')?.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+/** Häufige Programme, falls Home Connect keinen deutschen Namen liefert. */
+private val PROGRAM_DE = mapOf(
+    "NightWash" to "Nachtprogramm", "Eco50" to "Eco 50°", "Auto1" to "Auto 35–45°", "Auto2" to "Auto 45–65°", "Auto3" to "Auto 65–75°",
+    "Intensiv70" to "Intensiv 70°", "Intensiv45" to "Intensiv 45°", "Normal65" to "Normal 65°", "Quick45" to "Speed 45°", "Quick65" to "Speed 65°",
+    "Glas40" to "Glas 40°", "GlassCare" to "Glas", "PreRinse" to "Vorspülen", "MachineCare" to "Maschinenpflege", "Kurz60" to "Kurz 60°",
+    "Cotton" to "Baumwolle", "EasyCare" to "Pflegeleicht", "Mix" to "Mix", "DelicatesSilk" to "Fein/Seide", "Wool" to "Wolle",
+    "Sensitive" to "Sensitiv", "Towels" to "Handtücher", "Shirts" to "Hemden", "SportFitness" to "Sport", "Super153045.Super1530" to "Super 15/30",
+    "Rinse" to "Spülen", "Spin" to "Schleudern", "DrumClean" to "Trommelreinigung", "Outdoor" to "Outdoor", "Synthetic" to "Synthetik",
+)
+
+/** Programmname: deutsch von Home Connect, sonst aus der Liste, sonst aus dem Schlüssel. */
+fun programLabel(d: HcDevice): String? = d.programName ?: programName(d.program)
+
+private fun programName(key: String?): String? {
+    val k = key ?: return null
+    PROGRAM_DE.entries.firstOrNull { k.endsWith("." + it.key) }?.let { return it.value }
+    return k.substringAfterLast('.').replace(Regex("([a-z])([A-Z])"), "$1 $2")
+}
 
 fun deviceStatus(d: HcDevice): String = when {
     !d.appliance.connected -> "Nicht verbunden"
     d.finished -> "Fertig"
-    d.running -> listOfNotNull(programName(d.program) ?: "Läuft", d.remaining?.let { "noch ${duration(it)}" },
+    d.running -> listOfNotNull(programLabel(d) ?: "Läuft", d.remaining?.let { "noch ${duration(it)}" },
         d.progress?.takeIf { d.remaining == null }?.let { "$it %" }).joinToString(" · ")
     d.operation?.endsWith(".DelayedStart") == true -> "Startet später" + (d.remaining?.let { " · in ${duration(it)}" } ?: "")
     d.operation?.endsWith(".Pause") == true -> "Pausiert"

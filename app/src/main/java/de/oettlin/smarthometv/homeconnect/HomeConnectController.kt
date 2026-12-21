@@ -33,6 +33,8 @@ data class HcDevice(
     val power: String? = null,
     val operation: String? = null,
     val program: String? = null,
+    /** Name des Programms in der Sprache des Kontos (Home Connect liefert ihn mit Accept-Language: de-DE). */
+    val programName: String? = null,
     val progress: Int? = null,
     val remaining: Int? = null,   // Sekunden
     val door: String? = null,
@@ -295,13 +297,21 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
         }
         runCatching {
             val p = JSONObject(api("GET", "/api/homeappliances/$ha/programs/active")).getJSONObject("data")
-            applyDevice(ha, "BSH.Common.Root.ActiveProgram", p.optString("key"))
+            applyDevice(ha, "BSH.Common.Root.ActiveProgram", p.optString("key"), p.optString("name").takeIf { it.isNotBlank() })
             p.optJSONArray("options")?.let { o -> for (i in 0 until o.length()) o.getJSONObject(i).let { applyDevice(ha, it.getString("key"), it.opt("value")) } }
         }
     }
 
+    /** Deutschen Namen des laufenden Programms holen (eine Anfrage, nur wenn ein Ereignis ihn nicht mitbrachte). */
+    private fun loadProgramName(ha: String) {
+        val p = JSONObject(api("GET", "/api/homeappliances/$ha/programs/active")).getJSONObject("data")
+        val name = p.optString("name").takeIf { it.isNotBlank() } ?: return
+        update { s -> val d = s.devices[ha] ?: return@update s
+            if (d.program != p.optString("key")) s else s.copy(devices = s.devices + (ha to d.copy(programName = name))) }
+    }
+
     /** Allgemeine Werte für die Geräteliste (alle Geräte, auch der gewählte Kaffeevollautomat). */
-    private fun applyDevice(ha: String, key: String, value: Any?) {
+    private fun applyDevice(ha: String, key: String, value: Any?, display: String? = null) {
         val v = value?.toString()
         update { s ->
             val d = s.devices[ha] ?: return@update s
@@ -312,7 +322,12 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
                     progress = if (v?.endsWith(".Run") == true) d.progress else null,
                     remaining = if (v?.endsWith(".Run") == true || v?.endsWith(".DelayedStart") == true) d.remaining else null)
                 key == "BSH.Common.Status.DoorState" -> d.copy(door = v)
-                key == "BSH.Common.Root.ActiveProgram" -> d.copy(program = v?.takeIf { it.isNotBlank() && it != "null" })
+                key == "BSH.Common.Root.ActiveProgram" -> {
+                    val prog = v?.takeIf { it.isNotBlank() && it != "null" }
+                    // Ohne mitgelieferten Namen (Ereignis): einmal beim Gerät nachfragen
+                    if (prog != null && display == null && prog != d.program) scope.launch { runCatching { loadProgramName(ha) } }
+                    d.copy(program = prog, programName = if (prog == null) null else display ?: d.programName.takeIf { prog == d.program })
+                }
                 key == "BSH.Common.Option.ProgramProgress" -> d.copy(progress = (value as? Number)?.toInt())
                 key == "BSH.Common.Option.RemainingProgramTime" -> d.copy(remaining = (value as? Number)?.toInt())
                 key == "BSH.Common.Event.ProgramFinished" -> d.copy(finished = v?.endsWith(".Present") == true)
@@ -403,7 +418,9 @@ class HomeConnectController(private val prefs: Prefs, private val scope: Corouti
                 }.also { if (event == "CONNECTED" && ha !in _state.value.hidden) scope.launch { runCatching { loadDevice(ha) } } }
                 "STATUS", "NOTIFY", "EVENT" -> runCatching {
                     val items = JSONObject(data).getJSONArray("items")
-                    for (i in 0 until items.length()) items.getJSONObject(i).let { applyDevice(ha, it.getString("key"), it.opt("value")) }
+                    for (i in 0 until items.length()) items.getJSONObject(i).let {
+                        applyDevice(ha, it.getString("key"), it.opt("value"), it.optString("displayvalue").takeIf { d -> d.isNotBlank() })
+                    }
                 }
             }
             return

@@ -152,7 +152,7 @@ object Island {
                     val ic = IslandIcon.forAppliance(d.appliance.type)
                     val op = d.operation?.substringAfterLast('.')
                     if (d.appliance.connected && (d.running || op == "DelayedStart" || op == "Pause")) {
-                        val prog = d.program?.substringAfterLast('.')?.replace(Regex("([a-z])([A-Z])"), "$1 $2")
+                        val prog = de.oettlin.smarthometv.ui.programLabel(d)
                         val text = listOfNotNull(if (op == "Pause") "pausiert" else if (op == "DelayedStart") "startet später" else prog,
                             d.remaining?.let { hm(it / 60) }).joinToString(" · ")
                         if (kindOn(app, Kind.APPLIANCE_BAR)) out += Bar("hc:$id", ic, text, d.progress)
