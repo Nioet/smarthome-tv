@@ -56,7 +56,7 @@ object Island {
         }
     }
 
-    data class Bar(val key: String, val text: String, val progress: Int?)
+    data class Bar(val key: String, val icon: String, val text: String, val progress: Int?)
 
     private var window: LinearLayout? = null
     private var cardSlot: android.widget.FrameLayout? = null
@@ -64,7 +64,7 @@ object Island {
     private var toastBox: LinearLayout? = null
     private var card: View? = null
     private val bars = LinkedHashMap<String, Bar>()
-    private val toasts = ArrayList<Pair<String, Long>>()   // Text, bis wann
+    private val toasts = ArrayList<Triple<String, String, Long>>()   // Symbol, Text, bis wann
     private var job: Job? = null
     private var shownCorner = -1
 
@@ -84,12 +84,12 @@ object Island {
     }
 
     /** Kurze Mitteilung (6 s). Ignoriert, wenn die Art aus ist oder Ruhezeit. */
-    fun toast(app: App, kind: String, text: String, force: Boolean = false) {
+    fun toast(app: App, kind: String, text: String, force: Boolean = false, icon: String = kind) {
         if (!force && (!kindOn(app, kind) || quietNow(app))) { Log.i(TAG, "still: $text"); return }
         Log.i(TAG, "Mitteilung: $text")
         main.post {
-            toasts.removeAll { it.first == text }
-            toasts += text to System.currentTimeMillis() + TOAST_MS
+            toasts.removeAll { it.second == text && it.first == icon }
+            toasts += Triple(icon, text, System.currentTimeMillis() + TOAST_MS)
             while (toasts.size > 3) toasts.removeAt(0)
             render()
             main.postDelayed({ render() }, TOAST_MS + 100)
@@ -136,7 +136,7 @@ object Island {
         var battFull = false; var battLow = false
         var tank = false
 
-        fun say(kind: String, text: String) { if (!first) toast(app, kind, text) }
+        fun say(kind: String, icon: String, text: String) { if (!first) toast(app, kind, text, icon = icon) }
 
         fun tick() {
             val out = ArrayList<Bar>()
@@ -149,17 +149,18 @@ object Island {
                 for ((id, d) in hc.devices) {
                     if (id == coffeeId || d.appliance.type == "CoffeeMaker") continue
                     val name = d.appliance.name.ifBlank { de.oettlin.smarthometv.ui.applianceType(d.appliance.type).first }
+                    val ic = IslandIcon.forAppliance(d.appliance.type)
                     val op = d.operation?.substringAfterLast('.')
                     if (d.appliance.connected && (d.running || op == "DelayedStart" || op == "Pause")) {
                         val prog = d.program?.substringAfterLast('.')?.replace(Regex("([a-z])([A-Z])"), "$1 $2")
-                        val text = listOfNotNull(name, if (op == "Pause") "pausiert" else if (op == "DelayedStart") "startet später" else prog,
+                        val text = listOfNotNull(if (op == "Pause") "pausiert" else if (op == "DelayedStart") "startet später" else prog,
                             d.remaining?.let { hm(it / 60) }).joinToString(" · ")
-                        if (kindOn(app, Kind.APPLIANCE_BAR)) out += Bar("hc:$id", text, d.progress)
+                        if (kindOn(app, Kind.APPLIANCE_BAR)) out += Bar("hc:$id", ic, text, d.progress)
                     }
                     val before = hcOp[id]
-                    if (hcFinished[id] == false && d.finished || (before == "Run" && op == "Finished")) say(Kind.APPLIANCE, "$name fertig")
-                    if (before != op && (op == "ActionRequired" || op == "Error")) say(Kind.APPLIANCE, "$name: bitte prüfen")
-                    if (hcConnected[id] == true && !d.appliance.connected) say(Kind.ALERTS, "$name ist offline")
+                    if (hcFinished[id] == false && d.finished || (before == "Run" && op == "Finished")) say(Kind.APPLIANCE, ic, "Fertig")
+                    if (before != op && (op == "ActionRequired" || op == "Error")) say(Kind.APPLIANCE, ic, "Bitte prüfen")
+                    if (hcConnected[id] == true && !d.appliance.connected) say(Kind.ALERTS, ic, "Offline")
                     hcOp[id] = op; hcFinished[id] = d.finished; hcConnected[id] = d.appliance.connected
                 }
                 // Kaffeemaschine
@@ -167,13 +168,13 @@ object Island {
                     val op = hc.operation?.substringAfterLast('.')
                     val prog = hc.activeProgram
                     val rinsing = (prog?.contains("Rinsing") == true) || (op == "Run" && prog == null)
-                    if (rinsing && !(coffeeOp == "Run" && (coffeeProg?.contains("Rinsing") == true || coffeeProg == null))) say(Kind.COFFEE, "Kaffeemaschine spült")
-                    else if (op == "Run" && prog != null && prog != coffeeProg && !rinsing) say(Kind.COFFEE, "Kaffeemaschine: ${de.oettlin.smarthometv.ui.drinkName(prog)}")
-                    if (hc.isOn && op == "Ready" && (coffeeOp == "Run" && coffeeProg?.let { "Rinsing" in it } != false || !coffeeOn)) say(Kind.COFFEE, "Kaffeemaschine bereit")
-                    if (coffeeOp == "Run" && op != "Run" && coffeeProg != null && "Rinsing" !in coffeeProg!!) say(Kind.COFFEE, "${de.oettlin.smarthometv.ui.drinkName(coffeeProg)} fertig")
+                    if (rinsing && !(coffeeOp == "Run" && (coffeeProg?.contains("Rinsing") == true || coffeeProg == null))) say(Kind.COFFEE, "coffee", "Spült")
+                    else if (op == "Run" && prog != null && prog != coffeeProg && !rinsing) say(Kind.COFFEE, "coffee", de.oettlin.smarthometv.ui.drinkName(prog) + " …")
+                    if (hc.isOn && op == "Ready" && (coffeeOp == "Run" && coffeeProg?.let { "Rinsing" in it } != false || !coffeeOn)) say(Kind.COFFEE, "coffee", "Bereit")
+                    if (coffeeOp == "Run" && op != "Run" && coffeeProg != null && "Rinsing" !in coffeeProg!!) say(Kind.COFFEE, "coffee", "${de.oettlin.smarthometv.ui.drinkName(coffeeProg)} fertig")
                     val now = hc.activeAlerts.toSet()
-                    (now - coffeeAlerts).forEach { say(Kind.COFFEE, "Kaffeemaschine: ${de.oettlin.smarthometv.ui.alertName(it)}") }
-                    if (hcConnected["coffee"] == true && !hc.appliance.connected) say(Kind.ALERTS, "Kaffeemaschine ist offline")
+                    (now - coffeeAlerts).forEach { say(Kind.COFFEE, "coffee", de.oettlin.smarthometv.ui.alertName(it)) }
+                    if (hcConnected["coffee"] == true && !hc.appliance.connected) say(Kind.ALERTS, "coffee", "Offline")
                     hcConnected["coffee"] = hc.appliance.connected
                     coffeeOp = op; coffeeOn = hc.isOn; coffeeProg = prog; coffeeAlerts = now
                 }
@@ -184,16 +185,16 @@ object Island {
             if (m.bambu) for (p in bs.printers) {
                 val before = bambuState[p.serial]
                 if (before != null && before != p.gcodeState) {
-                    if (p.finished) say(Kind.BAMBU, "${p.name}: Druck fertig")
-                    if (p.gcodeState == "FAILED") say(Kind.BAMBU, "${p.name}: Druck fehlgeschlagen")
+                    if (p.finished) say(Kind.BAMBU, "printer", "Druck fertig")
+                    if (p.gcodeState == "FAILED") say(Kind.BAMBU, "printer", "Druck fehlgeschlagen")
                 }
                 val lb = bambuLayer[p.serial]
-                if (p.printing && lb == 1 && (p.layer ?: 0) >= 2) say(Kind.BAMBU, "${p.name}: erste Schicht fertig")
+                if (p.printing && lb == 1 && (p.layer ?: 0) >= 2) say(Kind.BAMBU, "printer", "Erste Schicht fertig")
                 val err = p.printError
                 if (err != 0 && err != bambuErr[p.serial] && p.paused) {
-                    say(Kind.BAMBU, if (err and 0xFFFF == 0x8011 || err and 0xFFFF == 0x8004) "${p.name}: Filament leer" else "${p.name}: Druck angehalten (Fehler ${"%08X".format(err)})")
+                    say(Kind.BAMBU, "printer", if (err and 0xFFFF == 0x8011 || err and 0xFFFF == 0x8004) "Filament leer" else "Angehalten (Fehler ${"%08X".format(err)})")
                 }
-                if (bambuOnline[p.serial] == true && !p.online) say(Kind.ALERTS, "${p.name} ist offline")
+                if (bambuOnline[p.serial] == true && !p.online) say(Kind.ALERTS, "printer", "Offline")
                 bambuState[p.serial] = p.gcodeState; bambuLayer[p.serial] = p.layer; bambuErr[p.serial] = err; bambuOnline[p.serial] = p.online
             }
 
@@ -202,7 +203,7 @@ object Island {
             if (m.tibber) t.current?.let { c ->
                 val ct = c.total * 100
                 val limit = app.prefs.islandPriceCt.toDouble()
-                if (ct < limit && !cheap) say(Kind.PRICE, "Strom gerade günstig: ${num(ct, 1)} ct")
+                if (ct < limit && !cheap) say(Kind.PRICE, "bolt", "Strom günstig: ${num(ct, 1)} ct")
                 cheap = if (cheap) ct < limit + 1 else ct < limit
             }
 
@@ -213,18 +214,18 @@ object Island {
                 val limit = app.prefs.islandSolarW.toDouble()
                 if (sp != null) {
                     if (sp > limit && !surplus && System.currentTimeMillis() - surplusAt > 30 * 60_000L) {
-                        say(Kind.SOLAR, "Solar-Überschuss ${kw(sp)}"); surplusAt = System.currentTimeMillis()
+                        say(Kind.SOLAR, "sun", "Überschuss ${kw(sp)}"); surplusAt = System.currentTimeMillis()
                     }
                     surplus = if (surplus) sp > limit / 2 else sp > limit
                 }
                 a.batterySoc?.let { soc ->
-                    if (soc >= 99 && !battFull) say(Kind.BATTERY, "Hausakku voll")
-                    if (soc < 10 && !battLow) say(Kind.BATTERY, "Hausakku unter 10 %")
+                    if (soc >= 99 && !battFull) say(Kind.BATTERY, "battery", "Akku voll")
+                    if (soc < 10 && !battLow) say(Kind.BATTERY, "battery", "Akku unter 10 %")
                     battFull = if (battFull) soc >= 95 else soc >= 99
                     battLow = if (battLow) soc < 15 else soc < 10
                     val dis = a.batteryDischarge ?: 0.0; val chg = a.batteryCharge ?: 0.0
                     if (kindOn(app, Kind.BATTERY_BAR) && (dis >= 1500 || chg >= 1500 || (soc < 15 && dis > 0))) {
-                        out += Bar("battery", "Akku ${num(soc, 0)} % · " + if (dis > chg) "↓ ${kw(dis)}" else "↑ ${kw(chg)}", soc.toInt())
+                        out += Bar("battery", "battery", "${num(soc, 0)} % · " + if (dis > chg) "↓ ${kw(dis)}" else "↑ ${kw(chg)}", soc.toInt())
                     }
                 }
             }
@@ -232,7 +233,7 @@ object Island {
             // Luftentfeuchter
             val c = app.comfee.state.value
             val full = m.comfee && c.status?.tankFull == true
-            if (full && !tank) say(Kind.ALERTS, "Luftentfeuchter: Wassertank voll")
+            if (full && !tank) say(Kind.ALERTS, "alert", "Luftentfeuchter: Tank voll")
             tank = full
 
             bars = out
@@ -247,7 +248,7 @@ object Island {
     private fun render() {
         val app = App.instance
         val now = System.currentTimeMillis()
-        toasts.removeAll { it.second < now }
+        toasts.removeAll { it.third < now }
         val allowed = Settings.canDrawOverlays(app) && (now < forceUntil || (enabled(app) && !appInFront))
         val corner = app.prefs.bambuPipCorner.coerceIn(0, 5)
         val any = card != null || bars.isNotEmpty() || toasts.isNotEmpty()
@@ -269,12 +270,14 @@ object Island {
                     else -> (if (corner < 2) Gravity.TOP else Gravity.BOTTOM) or (if (corner % 2 == 0) Gravity.START else Gravity.END) }
                 x = dp(16); y = if (corner >= 4) 0 else dp(16)
             }
-            val g = if (corner == 1 || corner == 3 || corner == 5) Gravity.END else Gravity.START
+            // Eine Kachel: Bild-in-Bild, Balken und Mitteilungen ohne Abstand, gleiche Breite, gemeinsamer Hintergrund
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
+            clipToOutline = true
             val slot = android.widget.FrameLayout(app)
-            val bb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL; gravity = g }
-            val tb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL; gravity = g }
+            val bb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
+            val tb = LinearLayout(app).apply { orientation = LinearLayout.VERTICAL }
             val order = if (corner == 2 || corner == 3) listOf(tb, bb, slot) else listOf(slot, bb, tb)
-            order.forEach { addView(it, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
+            order.forEach { addView(it, LinearLayout.LayoutParams(dp(cardWidthDp(app)), ViewGroup.LayoutParams.WRAP_CONTENT)) }
             cardSlot = slot; barBox = bb; toastBox = tb
             try { wm.addView(this, lp) } catch (e: Exception) { Log.w(TAG, "Einblenden", e); return }
             window = this; shownCorner = corner
@@ -285,16 +288,14 @@ object Island {
         if (card == null) slot.removeAllViews()
         else if (card!!.parent !== slot) { (card!!.parent as? ViewGroup)?.removeView(card); slot.removeAllViews(); slot.addView(card) }
         slot.visibility = if (card != null) View.VISIBLE else View.GONE
-        val width = dp(cardWidthDp(app).coerceAtLeast(220))
         val bottom = corner == 2 || corner == 3
         fun fill(box: LinearLayout, views: List<View>) {
             box.removeAllViews()
-            views.forEach { v -> box.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                if (bottom) bottomMargin = dp(6) else topMargin = dp(6) }) }
+            views.forEach { v -> box.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)) }
             box.visibility = if (views.isEmpty()) View.GONE else View.VISIBLE
         }
-        fill(barBox!!, bars.values.map { barView(it, width) })
-        fill(toastBox!!, toasts.map { toastView(it.first) }.let { if (bottom) it.reversed() else it })
+        fill(barBox!!, bars.values.map { row(it.icon, it.text, it.progress, false) })
+        fill(toastBox!!, toasts.map { row(it.first, it.second, null, true) }.let { if (bottom) it.reversed() else it })
     }
 
     private fun removeWindow() {
@@ -304,29 +305,24 @@ object Island {
         window = null; shownCorner = -1; cardSlot = null; barBox = null; toastBox = null
     }
 
-    private fun pill(color: Int = Color.argb(242, 20, 21, 26)) = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(color) }
-
-    private fun barView(b: Bar, width: Int): View = LinearLayout(App.instance).apply {
+    /** Eine Zeile der Kachel: Symbol, Text, darunter ggf. ein dünner Fortschritt; Mitteilungen etwas heller hinterlegt. */
+    private fun row(icon: String, text: String, progress: Int?, note: Boolean): View = LinearLayout(App.instance).apply {
         orientation = LinearLayout.VERTICAL
-        background = pill()
-        setPadding(dp(10), dp(6), dp(10), dp(7))
-        minimumWidth = width
-        addView(TextView(context).apply {
-            text = b.text; setTextColor(Color.WHITE); textSize = 13f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
-            maxWidth = width - dp(20)
+        if (note) setBackgroundColor(Color.argb(255, 44, 47, 58))
+        addView(LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(9), dp(5), dp(9), if (progress != null) dp(3) else dp(5))
+            addView(android.widget.ImageView(context).apply { setImageDrawable(IslandIcon(icon, Color.WHITE)) }, LinearLayout.LayoutParams(dp(14), dp(14)))
+            addView(TextView(context).apply {
+                this.text = text; setTextColor(Color.WHITE); textSize = 12f; isSingleLine = true; ellipsize = TextUtils.TruncateAt.END
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(6) })
         })
-        if (b.progress != null) addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100; progress = b.progress
+        if (progress != null) addView(ProgressBar(context, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; this.progress = progress
             progressTintList = ColorStateList.valueOf(Color.WHITE)
-            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(70, 255, 255, 255))
-        }, LinearLayout.LayoutParams(width - dp(20), dp(3)).apply { topMargin = dp(5) })
-    }
-
-    private fun toastView(text: String): View = TextView(App.instance).apply {
-        this.text = text; setTextColor(Color.WHITE); textSize = 14f; maxLines = 2
-        background = pill(Color.argb(245, 34, 36, 44))
-        setPadding(dp(14), dp(8), dp(14), dp(8))
-        maxWidth = dp(360)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.argb(60, 255, 255, 255))
+        }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)).apply { setMargins(dp(9), 0, dp(9), dp(5)) })
     }
 
     fun hm(min: Int) = "%d:%02d".format(min / 60, min % 60)
@@ -336,16 +332,16 @@ object Island {
     /** Beispiel aus den Einstellungen: ein Balken und eine Mitteilung, auch wenn die App vorne ist. */
     fun test(app: App) = main.post {
         forceUntil = System.currentTimeMillis() + 8_000
-        bars["test"] = Bar("test", "Spülmaschine · Eco 50 · 0:42", 64)
-        toasts += "Kaffeemaschine spült" to System.currentTimeMillis() + TOAST_MS
+        bars["test"] = Bar("test", "dishwasher", "Eco 50 · 0:42", 64)
+        toasts += Triple("coffee", "Spült", System.currentTimeMillis() + TOAST_MS)
         render()
         main.postDelayed({ bars.remove("test"); render() }, 8_100)
     }
 
     /** Zum Testen (Selbsttest per adb): Beispiel-Balken für 20 s. */
     fun demo(app: App) = main.post {
-        bars["demo1"] = Bar("demo1", "Spülmaschine · Eco 50 · 0:42", 64)
-        bars["demo2"] = Bar("demo2", "Waschmaschine · Baumwolle · 1:15", 20)
+        bars["demo1"] = Bar("demo1", "washer", "Baumwolle 40° · 1:15", 20)
+        bars["demo2"] = Bar("demo2", "battery", "31 % · ↓ 1,9 kW", 31)
         render()
         main.postDelayed({ bars.remove("demo1"); bars.remove("demo2"); render() }, 20_000)
     }

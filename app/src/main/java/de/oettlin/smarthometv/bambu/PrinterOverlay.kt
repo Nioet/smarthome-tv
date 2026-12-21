@@ -125,8 +125,7 @@ object PrinterOverlay {
         if (view == null) {
             // Text und Fortschritt liegen über dem Video (unten auf einem dunklen Verlauf); ohne Kamera nur die Leiste
             val root = android.widget.FrameLayout(ctx).apply {
-                background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(Color.argb(248, 20, 21, 26)) }
-                clipToOutline = true
+                setBackgroundColor(Color.argb(248, 20, 21, 26))   // Ecken rundet die gemeinsame Kachel (Island)
             }
             val cam = BambuCameraView(ctx, overlay = true)
             // Bambu-Kamera 1680×1080; Grundgröße 352 dp breit (gut ein Drittel des Bildschirms), davon bambuPipSize %
