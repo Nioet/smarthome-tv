@@ -96,6 +96,7 @@ private sealed interface Detail {
     data class Room(val name: String) : Detail
     data class Menu(val key: String) : Detail
     data class Tado(val id: Int) : Detail
+    data class Nuki(val id: Long) : Detail
 }
 
 /**
@@ -127,10 +128,11 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
     val sonoffLive by app.sonoff.state.collectAsStateWithLifecycle()
     val bambuLive by app.bambu.state.collectAsStateWithLifecycle()
     val tadoLive by app.tado.state.collectAsStateWithLifecycle()
+    val nukiLive by app.nuki.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     // Was ein Dienst noch nicht geliefert hat, kommt gedimmt aus dem gespeicherten Stand
-    val live = de.oettlin.smarthometv.HomeSnapshot(comfeeLive, hueLive, coffeeLive, tibberLive, ankerLive, homeeLive, roboLive, shellyLive, merossLive, sonoffLive, bambuLive, tadoLive)
+    val live = de.oettlin.smarthometv.HomeSnapshot(comfeeLive, hueLive, coffeeLive, tibberLive, ankerLive, homeeLive, roboLive, shellyLive, merossLive, sonoffLive, bambuLive, tadoLive, nukiLive)
     val (snap, stale) = remember(live) { app.homeCache.fill(live) }
     val comfee = snap.comfee; val hue = snap.hue; val coffee = snap.hc; val tibber = snap.tibber; val anker = snap.anker; val homee = snap.homee
     val robo = snap.robo; val shelly = snap.shelly; val meross = snap.meross; val sonoff = snap.sonoff; val bambu = snap.bambu
@@ -140,7 +142,8 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
     val hiddenKeys = remember(roomTick) { app.prefs.hiddenDevices }
     val shownAs = remember(roomTick) { de.oettlin.smarthometv.showAsChoices(app) }
     val rooms = remember(all, hiddenKeys) { all.filter { !it.hidden }.map { r -> r.copy(devices = r.devices.filter { it.key !in hiddenKeys }) }.filter { it.devices.isNotEmpty() } }
-    val lamps = remember(all, shownAs) { all.associate { r -> r.name to r.devices.mapNotNull { de.oettlin.smarthometv.lampOf(app, snap, it) } } }
+    // snap gehört in den Schlüssel: all enthält nur Namen und Reihenfolge und bleibt beim Schalten gleich
+    val lamps = remember(snap, all, shownAs) { all.associate { r -> r.name to r.devices.mapNotNull { de.oettlin.smarthometv.lampOf(app, snap, it) } } }
     val gear = remember { FocusRequester() }
     var overview by remember { mutableStateOf(app.prefs.homeOverview) }
     var sheet by remember { mutableStateOf<OverviewTarget.Tiles?>(null) }   // Kacheln eines Raums, aus der Übersicht geöffnet
@@ -199,9 +202,9 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
         }
         if (overview && modules.any) {
             val own = remember(roomTick) { FloorPlan.saved(app) }
-            val names = remember(all, shownAs) { gridRooms(app, snap, all) }
+            val names = remember(snap, all, shownAs) { gridRooms(app, snap, all) }
             val plan = remember(own, names) { own ?: FloorPlan.grid(names) }
-            val contents = remember(all, shownAs, plan) { planContents(app, snap, all, plan) }
+            val contents = remember(snap, all, shownAs, plan) { planContents(app, snap, all, plan) }
             Overview(app, snap, plan, contents, "hue" !in stale, header) { t ->
                 when (t) {
                     is OverviewTarget.Tiles -> sheet = t.takeIf { it.keys.isNotEmpty() }
@@ -241,7 +244,7 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
                                 val kind = d.key.substringBefore(':').substringBefore('#')
                                 androidx.compose.runtime.CompositionLocalProvider(LocalTileKey provides d.key, LocalStale provides (stale[d.key] ?: stale[if (kind == "lights") "hue" else kind])) {
                                     if (kind == "lights") RoomLightTile(app, lamps[room.name].orEmpty()) { detail = Detail.Room(room.name) }
-                                    else DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, snap.tado, onOpenSettings) { detail = it }
+                                    else DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, snap.tado, snap.nuki, onOpenSettings) { detail = it }
                                 }
                             } }
                         }
@@ -267,7 +270,7 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
                         t.keys.mapNotNull { byKey[it] }.forEach { d -> key(d.key) {
                             val kind = d.key.substringBefore(':').substringBefore('#')
                             androidx.compose.runtime.CompositionLocalProvider(LocalTileKey provides d.key, LocalStale provides (stale[d.key] ?: stale[kind])) {
-                                DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, snap.tado, onOpenSettings) { detail = it }
+                                DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, snap.tado, snap.nuki, onOpenSettings) { detail = it }
                             }
                         } }
                     }
@@ -279,6 +282,7 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
             Detail.Coffee -> CoffeeDialog(app, coffee) { detail = null }
             Detail.Tibber -> TibberDialog(tibber) { detail = null }
             is Detail.Tado -> snap.tado.rooms.firstOrNull { it.id == d.id }?.let { r -> TadoDialog(app, r) { detail = null } }
+            is Detail.Nuki -> snap.nuki.locks.firstOrNull { it.id == d.id }?.let { l -> NukiDialog(app, l) { detail = null } }
             Detail.Anker -> AnkerDialog(anker) { detail = null }
             is Detail.Device -> coffee.devices[d.haId]?.let { dev -> DeviceDialog(app, dev) { detail = null } }
             is Detail.Homee -> homee.nodes[d.id]?.let { n -> HomeeDialog(app, n) { detail = null } }
@@ -548,7 +552,7 @@ private fun RowScope.DeviceTiles(
     anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
     robo: de.oettlin.smarthometv.roborock.RoborockState, shelly: de.oettlin.smarthometv.shelly.ShellyState,
     meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState,
-    bambu: de.oettlin.smarthometv.bambu.BambuState, tado: de.oettlin.smarthometv.tado.TadoState, onOpenSettings: () -> Unit,
+    bambu: de.oettlin.smarthometv.bambu.BambuState, tado: de.oettlin.smarthometv.tado.TadoState, nuki: de.oettlin.smarthometv.nuki.NukiState, onOpenSettings: () -> Unit,
     open: (Detail) -> Unit,
 ) {
     val kind = d.key.substringBefore(':').substringBefore('#'); val id = d.key.substringAfter(':'); val part = d.key.substringAfter('#', "")
@@ -576,6 +580,7 @@ private fun RowScope.DeviceTiles(
         "bambu" -> bambu.printers.firstOrNull { it.serial == id }?.let { p -> BambuTile(p) { open(Detail.Bambu(p.serial)) } }
         "sonoff" -> sonoff.devices.firstOrNull { it.id == id }?.let { a -> AirGuardTile(a) }
         "tado" -> tado.rooms.firstOrNull { "${it.id}" == id }?.let { r -> TadoTile(r) { open(Detail.Tado(r.id)) } }
+        "nuki" -> nuki.locks.firstOrNull { "${it.id}" == id }?.let { l -> NukiTile(l) { open(Detail.Nuki(l.id)) } }
         "tibber" -> TibberTiles(tibber, part, { open(Detail.Tibber) }, onOpenSettings)
         "anker" -> AnkerTiles(anker, part, { open(Detail.Anker) }, onOpenSettings)
     }

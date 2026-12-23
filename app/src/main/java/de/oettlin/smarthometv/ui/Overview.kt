@@ -27,6 +27,8 @@ import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.SolarPower
 import androidx.compose.runtime.Composable
@@ -129,6 +131,14 @@ fun Overview(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent
                             StatusCard(Icons.Rounded.Print, when { p == null -> Tone.OFF; p.printing -> Tone.ACTIVE; p.finished -> Tone.DONE; else -> Tone.OFF }, "3D-Druck", p?.let { bambuStatus(it) } ?: "Lade …", Modifier.weight(1f),
                                 progress = p?.takeIf { it.printing }?.percent) { p?.let { open(OverviewTarget.Printer(it.serial)) } }
                         }
+                        if (modules.nuki) {
+                            val locks = s.nuki.locks
+                            val tone = when { locks.isEmpty() -> Tone.OFF; locks.all { nukiTone(it) == Tone.GOOD || it.opener } -> Tone.GOOD; else -> locks.map { nukiTone(it) }.let { t -> listOf(Tone.BAD, Tone.WARN, Tone.ACTIVE).firstOrNull { it in t } ?: Tone.OFF } }
+                            StatusCard(if (tone == Tone.GOOD) Icons.Rounded.Lock else Icons.Rounded.LockOpen, tone, "Türen",
+                                when { locks.isNotEmpty() -> nukiSummary(locks); !s.nuki.configured -> "Token fehlt"; s.nuki.loaded -> "Kein Schloss"; else -> s.nuki.error ?: "Lade …" }, Modifier.weight(1f)) {
+                                open(if (locks.isEmpty()) OverviewTarget.Settings else OverviewTarget.Tiles("Türen", locks.map { "nuki:${it.id}" }))
+                            }
+                        }
                         val fans = remember(s, rooms) { de.oettlin.smarthometv.fans(app, s) }
                         val on = fans.filter { it.on && it.reachable }
                         StatusCard(Icons.Rounded.Air, if (on.isNotEmpty()) Tone.AIR else Tone.OFF, "Lüfter",
@@ -152,7 +162,7 @@ fun Overview(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent
 
 @Composable
 private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch: Boolean, modifier: Modifier, start: FocusRequester, onOpen: (PlanContent) -> Unit) {
-    var marked by remember(plan) { mutableStateOf<PlanRoom?>(null) }
+    var marked by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(modifier) {
         val scale = with(LocalDensity.current) { maxWidth.toPx() } / plan.width
         val unit = maxWidth / plan.width
@@ -161,7 +171,7 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
         Canvas(Modifier.fillMaxSize()) { with(plan) { drawPlan(paths, lit) } }
         // Die Markierung eigens zeichnen: beim Navigieren bleibt der Plan darunter unverändert
         Canvas(Modifier.fillMaxSize()) {
-            val i = plan.rooms.indexOf(marked)
+            val i = plan.rooms.indexOfFirst { it.name == marked }
             if (i >= 0) {
                 drawPath(paths.rooms[i], (if (BS.light) BS.Accent else Color.White).copy(alpha = 0.14f))
                 drawPath(paths.rooms[i], if (BS.light) BS.Accent else Color.White, style = Stroke(3.dp.toPx()))
@@ -178,7 +188,7 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
             Column(
                 Modifier.offset(unit * b.left, unit * b.top).size(unit * b.width, unit * b.height)
                     .then(if (r.room.name == first) Modifier.focusRequester(start) else Modifier)
-                    .onFocusChanged { if (it.isFocused) marked = r.room else if (marked == r.room) marked = null }
+                    .onFocusChanged { if (it.isFocused) marked = r.room.name else if (marked == r.room.name) marked = null }
                     // Wie bei „Alle Lichter“: halten schaltet hier das Licht des Raums, OK öffnet den Raum
                     .onPreviewKeyEvent { e -> ok.handle(e, short = { if (current.devices.isNotEmpty()) onOpen(current) },
                         long = { if (live && current.lamps.isNotEmpty()) de.oettlin.smarthometv.switchLamps(app, current.lamps, current.lampsOn == 0) }) }

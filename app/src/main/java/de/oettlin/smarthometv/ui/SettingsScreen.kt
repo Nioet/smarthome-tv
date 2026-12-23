@@ -60,6 +60,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val meross by app.meross.state.collectAsStateWithLifecycle()
     val sonoff by app.sonoff.state.collectAsStateWithLifecycle()
     val tado by app.tado.state.collectAsStateWithLifecycle()
+    val nuki by app.nuki.state.collectAsStateWithLifecycle()
     val bambu by app.bambu.state.collectAsStateWithLifecycle()
 
     val modules by app.modules.collectAsStateWithLifecycle()
@@ -124,6 +125,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 Header("Cloud")
                 PageRow("Sonoff AirGuard", if (modules.sonoff) (if (sonoff.devices.isNotEmpty()) "${sonoff.devices.size} Geräte" else "Nicht verbunden") else "Aus", rowMod("sonoff")) { lastPage = "sonoff"; page = "sonoff" }
                 PageRow("tado°", if (modules.tado) (if (tado.loggedIn) "${tado.rooms.size} Räume" else "Nicht angemeldet") else "Aus", rowMod("tado")) { lastPage = "tado"; page = "tado" }
+                PageRow("Nuki", if (modules.nuki) (if (nuki.loaded) "${nuki.locks.size} ${if (nuki.locks.size == 1) "Schloss" else "Schlösser"}" else "Nicht verbunden") else "Aus", rowMod("nuki")) { lastPage = "nuki"; page = "nuki" }
                 PageRow("Home Connect", if (modules.homeConnect) (if (hc.loggedIn) "${hc.devices.size} Geräte" else "Nicht angemeldet") else "Aus", rowMod("hc")) { lastPage = "hc"; page = "hc" }
                 PageRow("Tibber", if (modules.tibber) (tibber.current?.let { cents(it.total) } ?: "Nicht verbunden") else "Aus", rowMod("tibber")) { lastPage = "tibber"; page = "tibber" }
                 PageRow("Anker SOLIX", if (modules.anker) (if (anker.updated > 0) anker.siteName ?: "Verbunden" else "Nicht verbunden") else "Aus", rowMod("anker")) { lastPage = "anker"; page = "anker" }
@@ -153,6 +155,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
                 "meross" -> MerossPage(app)
                 "sonoff" -> SonoffPage(app)
                 "tado" -> TadoPage(app)
+                "nuki" -> NukiPage(app)
                 "bambu" -> BambuPage(app)
                 "roborock" -> RoborockPage(app)
                 "island" -> IslandPage(app)

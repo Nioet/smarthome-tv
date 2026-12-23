@@ -190,6 +190,18 @@ class Prefs(context: Context) {
         get() = raw.getString("floor_plan", "") ?: ""
         set(v) = raw.edit().putString("floor_plan", v).apply()
 
+    // Nuki (Web API)
+    var nukiEnabled: Boolean
+        get() = raw.getBoolean("nuki_enabled", false)
+        set(v) = raw.edit().putBoolean("nuki_enabled", v).apply()
+    var nukiToken: String
+        get() = raw.getString("nuki_token", "") ?: ""
+        set(v) = raw.edit().putString("nuki_token", v.trim()).apply()
+    /** Aufschließen am Fernseher erlaubt; wirkt nur mit gesetztem PIN. */
+    var nukiUnlock: Boolean
+        get() = raw.getBoolean("nuki_unlock", false)
+        set(v) = raw.edit().putBoolean("nuki_unlock", v).apply()
+
     // tado° (Anmeldung per Geräte-Code; das Refresh-Token wechselt bei jeder Benutzung)
     var tadoEnabled: Boolean
         get() = raw.getBoolean("tado_enabled", false)

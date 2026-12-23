@@ -9,6 +9,7 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 |---|---|---|
 | **Philips Hue** | lokal über die Hue Bridge | alle Lampen und Schalter nach Räumen, Helligkeit; Geräte mit „Ventilator“/„Lüfter“ im Namen erscheinen als Ventilator |
 | **tado° (V3, X)** | Cloud, Anmeldung mit Code am Handy | Temperatur, Luftfeuchtigkeit und Zieltemperatur je Raum; ohne Auto-Assist erlaubt tado 100 Abfragen am Tag, darum alle 30 Minuten |
+| **Nuki** | Cloud, API-Token aus Nuki Web | Zustand von Schloss und Tür, Verriegeln; Aufschließen nur, wenn erlaubt, und immer mit PIN |
 | **Comfee-/Midea-Luftentfeuchter** | lokal im WLAN (Midea-Protokoll V3) | Ein/Aus, Zielfeuchte, Modus, Lüfter, Raumfeuchte, Temperatur, Tank |
 | **Home Connect** (Bosch/Siemens) | Cloud | Kaffeevollautomat: Ein/Standby, Getränk starten, Meldungen (Wassertank leer …) |
 | **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |

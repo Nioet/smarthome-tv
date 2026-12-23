@@ -65,12 +65,14 @@ class MainActivity : ComponentActivity() {
         if (TileFocus.last.isNotEmpty()) (application as App).prefs.lastTile = TileFocus.last
         (application as App).let { a -> a.scope.launch { a.homeCache.save() } }
         de.oettlin.smarthometv.bambu.PrinterOverlay.appInFront = false
+        (application as App).nuki.setVisible(false)
     }
 
     override fun onResume() {
         super.onResume()
         // Bild-in-Bild des Druckers ausblenden, solange die App selbst vorne ist (dort gibt es die Kachel)
         de.oettlin.smarthometv.bambu.PrinterOverlay.appInFront = true
+        (application as App).nuki.setVisible(true)
         // Design von Best Seat übernehmen (hell/dunkel, Glass): bei jedem Öffnen neu, falls es dort geändert wurde
         BestSeatLook.apply(this)
         val app = application as App

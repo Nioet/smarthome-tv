@@ -5,7 +5,7 @@ data class DeviceRef(val key: String, val name: String, val defaultRoom: String)
 
 /**
  * Alle Geräte, die gerade auf der Startseite erscheinen können, in der Reihenfolge der Startseite.
- * Schlüssel: "comfee", "hue:<id>", "hc:<haId>", "tibber", "anker", "homee:<id>", "roborock:<duid>", "shelly:<host>/<channel>", "meross:<host>/<channel>", "sonoff:<deviceId>", "bambu:<Seriennummer>", "tado:<Raum>".
+ * Schlüssel: "comfee", "hue:<id>", "hc:<haId>", "tibber", "anker", "homee:<id>", "roborock:<duid>", "shelly:<host>/<channel>", "meross:<host>/<channel>", "sonoff:<deviceId>", "bambu:<Seriennummer>", "tado:<Raum>", "nuki:<Schloss>".
  */
 fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRef> {
     val m = app.modules.value
@@ -39,6 +39,10 @@ fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRe
         // Gibt es den Raum schon (auch in anderer Schreibweise), dort einordnen
         val room = out.map { roomFor(app, it) }.firstOrNull { it.equals(r.name.trim(), ignoreCase = true) } ?: r.name.trim().ifBlank { "Heizung" }
         out += DeviceRef("tado:${r.id}", "Heizung", room)
+    }
+    if (m.nuki) s.nuki.locks.forEach { l ->
+        val room = out.map { roomFor(app, it) }.firstOrNull { r -> listOf("eingang", "diele").any { it in r.lowercase() } } ?: "Türen"
+        out += DeviceRef("nuki:${l.id}", l.name, room)
     }
     if (m.tibber) {
         out += DeviceRef("tibber", "Strompreis", "Strom")
