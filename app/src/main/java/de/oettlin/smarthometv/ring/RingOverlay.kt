@@ -24,7 +24,7 @@ object RingOverlay {
 
     /** [demo]: nur die Anzeige, ohne Ring. [force]: ausdrücklich verlangt, also auch in Ruhezeit und Kino-Modus. */
     fun show(app: App, d: RingDevice, uuid: String?, demo: Boolean = false, force: Boolean = false) = main.post {
-        if (!force && !Island.doorAllowed(app)) return@post
+        if (!force && !Island.doorAllowed(app)) { android.util.Log.i("Ring", "Keine Meldung: Kino-Modus, Ruhezeit oder Türklingel abgeschaltet"); return@post }
         close()
         val mine = ++turn
         Island.showDoor("Es klingelt: ${d.name}", SHOW_MS)

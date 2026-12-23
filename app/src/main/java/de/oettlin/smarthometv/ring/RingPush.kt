@@ -36,7 +36,7 @@ class RingPushService : FirebaseMessagingService() {
 
 /**
  * Selbsttest, nur per adb (geschützt mit android.permission.DUMP), ohne Ring-Konto:
- *   adb shell am broadcast -n de.oettlin.smarthometv/.ring.RingCheck [--es test ding|intercom|video|login|live]
+ *   adb shell am broadcast -n de.oettlin.smarthometv/.ring.RingCheck [--es test ding|intercom|video|login|live|push]
  * Prüft Push-Adresse und WebRTC; mit „test“ erscheint die Klingelmeldung ohne Bild. Die Adresse selbst wird nie ausgegeben.
  */
 class RingCheck : android.content.BroadcastReceiver() {
@@ -49,6 +49,17 @@ class RingCheck : android.content.BroadcastReceiver() {
             val d = list.firstOrNull { it.camera } ?: return
             val view = RingVideoView(app)
             RingLive(app, d, view, 20_000) { t, end -> Log.i("Ring", "Livebild-Test: ${t ?: "Bild läuft"}${if (end) " (Ende)" else ""}") }.start()
+            return
+        }
+        if (test == "push") {   // nachgebaute Nachrichten durch den echten Weg; im Kino-Modus nur ins Protokoll
+            val app = App.instance
+            if (app.prefs.islandOn) { Log.i("Ring", "Push-Weg: nur im Kino-Modus prüfen"); return }
+            val id = app.ring.state.value.devices.firstOrNull()?.id ?: run { Log.i("Ring", "Push-Weg: keine Geräte"); return }
+            fun msg(category: String, subtype: String, dev: Long) = mapOf("version" to "2.0.0", "android_config" to """{"category":"$category"}""",
+                "data" to """{"device":{"id":$dev,"name":"Test","kind":"test"},"event":{"ding":{"subtype":"$subtype"}},"location":{"id":"anderer"}}""")
+            val now = System.currentTimeMillis()
+            listOf("Bewegung" to msg("com.ring.pn.live-event.motion", "motion", id), "fremder Standort" to msg("com.ring.pn.live-event.ding", "ding", 1),
+                "eigenes Gerät" to msg("com.ring.pn.live-event.intercom", "", id)).forEach { (name, m) -> Log.i("Ring", "Push-Weg: $name"); app.ring.onPush(m, now) }
             return
         }
         if (test != null && test != "login") { RingOverlay.show(App.instance, RingDevice(1, "Haustür", when (test) { "intercom" -> "intercom_handset_audio"; "video" -> "intercom_handset_video"; else -> "doorbell" }, "", null, true), null, demo = true, force = true); return }

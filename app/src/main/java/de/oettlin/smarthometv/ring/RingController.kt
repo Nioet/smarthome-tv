@@ -234,19 +234,21 @@ class RingController(private val app: App, private val prefs: Prefs, private val
     /** Push-Nachricht von Ring. Jedes Feld ist für sich ein JSON-Text. */
     fun onPush(fields: Map<String, String>, sentAt: Long) {
         if (!prefs.ringEnabled) return
-        val ding = parseDing(fields) ?: return
+        val ding = parseDing(fields) ?: run { Log.i(TAG, "Push ohne Klingeln: ${describe(fields)}"); return }
         // Nach dem Einschalten des Fernsehers liefert Google Verpasstes nach
         if (sentAt > 0 && System.currentTimeMillis() - sentAt > 60_000) { Log.i(TAG, "Altes Klingeln übersprungen"); return }
         val place = prefs.ringPlace
-        if (place.isBlank() || ding.place.isNotBlank() && ding.place != place) return
-        val dev = _state.value.devices.firstOrNull { it.id == ding.id }
+        // Die Geräteliste enthält nur den gewählten Standort: Ist das Gerät darin, zählt die Standortangabe der Nachricht nicht
+        val known = _state.value.devices.firstOrNull { it.id == ding.id }
+        if (known == null && (place.isBlank() || ding.place.isNotBlank() && ding.place != place)) { Log.i(TAG, "Klingeln übersprungen: anderer Standort (gewählt: ${place.isNotBlank()}, Geräte geladen: ${_state.value.devices.size})"); return }
+        val dev = known
             ?: RingDevice(ding.id, ding.name.ifBlank { "Haustür" }, ding.kind, place, null, true)
         val now = System.currentTimeMillis()
         if (now - (_state.value.dings[dev.id] ?: 0) < 5_000) return   // doppelt zugestellt
         _state.update { it.copy(dings = it.dings + (dev.id to now)) }
         Log.i(TAG, "Es klingelt")
         val pm = app.getSystemService(Context.POWER_SERVICE) as PowerManager
-        if (pm.isInteractive) RingOverlay.show(app, dev, ding.snapshot)
+        if (pm.isInteractive) RingOverlay.show(app, dev, ding.snapshot) else Log.i(TAG, "Fernseher ist aus, keine Meldung")
     }
 
     data class Ding(val id: Long, val name: String, val kind: String, val place: String, val snapshot: String?)
@@ -293,14 +295,31 @@ class RingController(private val app: App, private val prefs: Prefs, private val
                     d.optJSONObject("settings")?.optJSONObject("sheila_settings")?.optBoolean("local_storage_enabled") == true)
             }.distinctBy { it.id }
 
+        private fun part(fields: Map<String, String>, k: String) = fields[k]?.let { runCatching { JSONObject(it) }.getOrNull() }
+
+        /** Klingeln, auch wenn Ring die Art etwas anders benennt. Bewegung und „Tür geöffnet“ zählen nicht. */
+        private fun isDing(category: String, subtype: String): Boolean {
+            val c = category.lowercase()
+            if ("motion" in c || "unlock" in c) return false
+            return c.startsWith("com.ring.pn.live-event.") && ("ding" in c || "intercom" in c) || subtype.lowercase() in setOf("ding", "button_press", "intercom_ding")
+        }
+
         fun parseDing(fields: Map<String, String>): Ding? {
-            fun part(k: String) = fields[k]?.let { runCatching { JSONObject(it) }.getOrNull() }
-            val category = part("android_config")?.optString("category") ?: return null
-            if (category != "com.ring.pn.live-event.ding" && category != "com.ring.pn.live-event.intercom") return null
-            val data = part("data") ?: return null
+            val data = part(fields, "data") ?: return null
+            val subtype = data.optJSONObject("event")?.optJSONObject("ding")?.optString("subtype").orEmpty()
+            if (!isDing(part(fields, "android_config")?.optString("category").orEmpty(), subtype)) return null
             val dev = data.optJSONObject("device") ?: return null
-            val shot = part("img")?.optString("snapshot_uuid")?.substringBefore(':')?.takeIf { u -> u.any { it != '0' && it != '-' } && u.all { it.isLetterOrDigit() || it == '-' } }
+            val shot = part(fields, "img")?.optString("snapshot_uuid")?.substringBefore(':')?.takeIf { u -> u.any { it != '0' && it != '-' } && u.all { it.isLetterOrDigit() || it == '-' } }
             return Ding(dev.optLong("id"), dev.optString("name"), dev.optString("kind"), data.optJSONObject("location")?.optString("id") ?: "", shot)
+        }
+
+        /** Aufbau einer Nachricht fürs Protokoll: nur Art und Feldnamen, keine Inhalte. */
+        fun describe(fields: Map<String, String>): String {
+            val data = part(fields, "data")
+            val art = part(fields, "android_config")?.optString("category")?.takeIf { it.startsWith("com.ring.") }
+                ?: data?.optJSONObject("gcmData")?.optString("action")?.takeIf { it.startsWith("com.ring.") }
+            return "Art ${art ?: "unbekannt"}, Unterart ${data?.optJSONObject("event")?.optJSONObject("ding")?.optString("subtype").orEmpty().ifBlank { "keine" }}, " +
+                "Felder ${fields.keys.sorted()}, data ${data?.keys()?.asSequence()?.sorted()?.toList() ?: "kein JSON"}"
         }
     }
 }
