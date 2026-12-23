@@ -1,5 +1,6 @@
 package de.oettlin.smarthometv.summary
 
+import de.oettlin.smarthometv.liveSnapshot
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.database.Cursor
@@ -76,7 +77,7 @@ class SummaryProvider : ContentProvider() {
 
             val h = app.hue.state.value
             if (h.configured && h.lights.isNotEmpty()) {
-                val on = h.lights.values.count { it.on && it.reachable && it.kind == de.oettlin.smarthometv.hue.HueKind.LIGHT }
+                val on = de.oettlin.smarthometv.allLamps(app, app.liveSnapshot()).count { it.on && it.reachable }
                 out += Item("lights", "Lichter", if (on == 0) "Lichter aus" else if (on == 1) "1 Licht an" else "$on Lichter an", "light")
             }
 

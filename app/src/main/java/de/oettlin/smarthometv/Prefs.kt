@@ -163,6 +163,26 @@ class Prefs(context: Context) {
         get() = (raw.getString("hidden_devices", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
         set(v) = raw.edit().putString("hidden_devices", v.joinToString("\n")).apply()
 
+    /** Reihenfolge der Kacheln (Geräte-Schlüssel über alle Räume); was fehlt, folgt in der Standardreihenfolge. */
+    var deviceOrder: List<String>
+        get() = (raw.getString("device_order", "") ?: "").split('\n').filter { it.isNotBlank() }
+        set(v) = raw.edit().putString("device_order", v.joinToString("\n")).apply()
+    /** Schalter und Steckdosen, die als Licht erscheinen und zu „Alle Lichter“ zählen. */
+    var asLight: Set<String>
+        get() = (raw.getString("as_light", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(v) = raw.edit().putString("as_light", v.joinToString("\n")).apply()
+
+    /** Früher galten Raum und Ausblenden für alle Kacheln von Anker, Tibber und Luftentfeuchter zusammen: einmal auf die einzelnen übertragen. */
+    fun splitTiles() {
+        if (raw.getBoolean("tiles_split", false)) return
+        mapOf("anker" to listOf("solar", "battery", "output", "home"), "tibber" to listOf("live", "today"), "comfee" to listOf("humidity", "temperature", "tank")).forEach { (base, parts) ->
+            val keys = parts.map { "$base#$it" }
+            roomOf(base)?.let { r -> keys.forEach { setRoom(it, r) } }
+            if (base in hiddenDevices) hiddenDevices = hiddenDevices + keys
+        }
+        raw.edit().putBoolean("tiles_split", true).apply()
+    }
+
     /** Vom Nutzer angelegte Räume, auch solange sie noch leer sind (sonst gäbe es sie erst mit dem ersten Gerät). */
     var customRooms: List<String>
         get() = (raw.getString("custom_rooms", "") ?: "").split('\n').filter { it.isNotBlank() }

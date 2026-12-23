@@ -101,6 +101,7 @@ class App : Application() {
         instance = this
         scope.launch { homeCache.preload() }
         prefs = Prefs(this)
+        prefs.splitTiles()
         modules = MutableStateFlow(readModules())
         comfee = ComfeeController(prefs, scope)
         hue = HueController(prefs, scope)

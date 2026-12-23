@@ -116,7 +116,7 @@ internal fun DisplayPage(app: App) {
     }
     var roomTile by remember { mutableStateOf(prefs.roomLightTile) }
     ToggleRow("Kachel „Alle Lichter“ in jedem Raum", roomTile) { roomTile = it; prefs.roomLightTile = it }
-    Note("Erscheint ab zwei Hue-Lampen im Raum. OK schaltet alle zusammen, langes OK öffnet Helligkeit und Szenen.")
+    Note("Erscheint ab zwei Lichtern im Raum, auch mit Schaltern, die du als Licht anzeigst. OK schaltet alle zusammen, langes OK öffnet Helligkeit und Szenen.")
 }
 
 @Composable

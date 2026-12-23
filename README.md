@@ -1,7 +1,7 @@
 # Smarthome TV
 
 Eine Smarthome-Übersicht für Android TV / Google TV, gestaltet wie Apple Home und [Best Seat](https://github.com/burni2001/best-seat).
-Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, langes OK öffnet die Feinsteuerung.
+Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, langes OK öffnet die Feinsteuerung oder das Menü der Kachel (ausblenden, verschieben, Raum, „Als Licht anzeigen“).
 
 **Alles ist optional.** In den Einstellungen (Zahnrad oben rechts oder Menütaste) schaltest du nur ein, was du nutzt:
 
@@ -28,7 +28,10 @@ Smarthome TV stellt eine Kurzübersicht bereit (Stromverbrauch, Stromkosten, Str
 Schnittstelle: `content://de.oettlin.smarthometv.summary/status`, nur lesbar, eine Zeile pro Info (`key`, `label`, `text`, `icon`, `alert`, `updated`).
 
 **Räume:** Jedes Gerät lässt sich in den Einstellungen unter *Geräte* einem anderen Raum zuordnen. Unter *Räume* legst du Räume an, benennst sie um, verschiebst sie (↑/↓) und löschst leere Räume.
-Die Reihenfolge der Räume änderst du auch auf der Startseite: Stift-Symbol oben rechts, OK auf einen Raumnamen, mit den Pfeiltasten verschieben, OK zum Ablegen, Zurück zum Beenden.
+
+**Startseite bearbeiten:** Stift-Symbol oben rechts. Jeder Raum ist eine Spalte mit seinen Kacheln. OK nimmt eine Kachel oder einen ganzen Raum auf, die Pfeiltasten verschieben, OK legt ab. OK halten blendet aus oder wieder ein, Zurück beendet.
+
+**Schalter als Licht:** Schalter und Steckdosen (Hue, Shelly, Meross, homee) lassen sich im Menü der Kachel als Licht anzeigen. Sie zählen dann zu „Alle Lichter“ und werden damit auch ausgeschaltet.
 
 Geplante Erweiterungen (Tado, IKEA Dirigera, Roborock-Steuerung): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
 

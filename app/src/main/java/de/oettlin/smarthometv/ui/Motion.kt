@@ -37,6 +37,7 @@ import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,11 +48,49 @@ import de.oettlin.smarthometv.Stale
 /** Schnell los, sanft aus: für alles, was erscheint. */
 val EaseOut = CubicBezierEasing(0.2f, 0f, 0f, 1f)
 
-/** Beim Erscheinen kurz einblenden und auf volle Größe wachsen (Seiten und Fenster). Läuft in der Zeichenebene, ohne neu aufzubauen. */
-fun Modifier.popIn(from: Float = 0.94f, ms: Int = 220): Modifier = composed {
+private val OK_KEYS = setOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
+
+/**
+ * Unterscheidet kurzes und langes OK. Kurz zählt beim Loslassen, lang schon beim Halten (erste Tastenwiederholung);
+ * das Loslassen danach löst nichts mehr aus. Ein Loslassen ohne eigenes Drücken (kommt von einer anderen Ansicht) zählt nicht.
+ */
+class OkPress {
+    private var down = false
+    fun handle(e: androidx.compose.ui.input.key.KeyEvent, short: () -> Unit, long: () -> Unit): Boolean {
+        if (e.key !in OK_KEYS) return false
+        when (e.type) {
+            KeyEventType.KeyDown -> if (e.nativeKeyEvent.repeatCount == 0) down = true else if (down) { down = false; long() }
+            KeyEventType.KeyUp -> if (down) { down = false; if (!e.nativeKeyEvent.isCanceled) short() }
+        }
+        return true
+    }
+}
+
+/**
+ * Für alle Fenster: kurz einblenden. Öffnet ein langes OK das Fenster, ist die Taste noch gedrückt; ihr Halten und Loslassen
+ * gehört nicht dem Fenster (sonst schaltete es den ersten Knopf, meist „Ausschalten“). Erst ein neues Drücken zählt.
+ */
+fun Modifier.popIn(): Modifier = composed {
     val a = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { a.animateTo(1f, tween(ms, easing = EaseOut)) }
-    graphicsLayer { val v = a.value; alpha = v; val s = from + (1f - from) * v; scaleX = s; scaleY = s }
+    LaunchedEffect(Unit) { a.animateTo(1f, tween(120)) }
+    val fresh = remember { booleanArrayOf(false) }
+    onPreviewKeyEvent { e ->
+        if (e.key !in OK_KEYS || fresh[0]) false
+        else if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0) { fresh[0] = true; false }
+        else true
+    }.graphicsLayer { alpha = a.value }
+}
+
+/** Öffnet das Menü einer Kachel (Schlüssel aus dem Katalog). */
+val LocalTileMenu = staticCompositionLocalOf<((String) -> Unit)?> { null }
+/** Schalter, die als Licht erscheinen. */
+val LocalAsLight = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
+
+/** In den Fenstern der Geräte: führt zum Kachel-Menü (ausblenden, verschieben, Raum). */
+@Composable
+fun TileMenuChip(key: String) {
+    val open = LocalTileMenu.current ?: return
+    ChipButton("Kachel anpassen …") { open(key) }
 }
 
 /** Gerät, zu dem eine Kachel gehört (Schlüssel aus dem Katalog), und ob sie noch den gespeicherten Stand zeigt. */
@@ -87,7 +126,7 @@ fun LevelSlider(value: Int, modifier: Modifier = Modifier, min: Int = 1, step: I
     val latest = remember { intArrayOf(-1, -1) }   // eingestellt, schon gesendet
     DisposableEffect(Unit) { onDispose { if (latest[0] >= 0 && latest[0] != latest[1]) send(latest[0]) } }
     LaunchedEffect(local) { val v = local ?: return@LaunchedEffect; latest[0] = v; kotlinx.coroutines.delay(180); latest[1] = v }
-    val fill by animateFloatAsState(shown.coerceIn(0, 100) / 100f, tween(140, easing = EaseOut), label = "level")
+    val fill = shown.coerceIn(0, 100) / 100f
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(
             Modifier.width(430.dp).height(44.dp)

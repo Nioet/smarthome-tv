@@ -10,7 +10,12 @@ data class DeviceRef(val key: String, val name: String, val defaultRoom: String)
 fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRef> {
     val m = app.modules.value
     val out = ArrayList<DeviceRef>()
-    if (m.comfee) out += DeviceRef("comfee", "Luftentfeuchter", "Luftentfeuchter")
+    // Geräte mit mehreren Kacheln: jede hat einen eigenen Schlüssel ("comfee#tank") und lässt sich einzeln verschieben und ausblenden
+    fun parts(base: String, room: String, vararg p: Pair<String, String>?) = p.filterNotNull().forEach { (part, name) -> out += DeviceRef("$base#$part", name, room) }
+    if (m.comfee) {
+        out += DeviceRef("comfee", "Luftentfeuchter", "Luftentfeuchter")
+        if (s.comfee.status != null) parts("comfee", "Luftentfeuchter", "humidity" to "Luftfeuchtigkeit", "temperature" to "Temperatur", "tank" to "Wassertank")
+    }
     val hue = s.hue
     if (m.hue && hue.configured) {
         hue.rooms.forEach { r -> r.lightIds.mapNotNull { hue.lights[it] }.forEach { l -> out += DeviceRef("hue:${l.id}", l.name, r.name) } }
@@ -30,8 +35,15 @@ fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRe
     if (m.shelly) s.shelly.channels.forEach { c -> out += DeviceRef("shelly:${c.key}", c.name, "Schalter") }
     if (m.meross) s.meross.channels.forEach { c -> out += DeviceRef("meross:${c.key}", c.name, "Steckdosen") }
     if (m.sonoff) s.sonoff.devices.forEach { a -> out += DeviceRef("sonoff:${a.id}", a.name, "Luftqualität") }
-    if (m.tibber) out += DeviceRef("tibber", "Strom (Tibber)", "Strom")
-    if (m.anker) out += DeviceRef("anker", "Anker SOLIX", s.anker.siteName ?: "Solar")
+    if (m.tibber) {
+        out += DeviceRef("tibber", "Strompreis", "Strom")
+        if (s.tibber.configured && s.tibber.liveEnabled) parts("tibber", "Strom", "live" to "Verbrauch jetzt", ("today" to "Heute").takeIf { s.tibber.consumptionToday != null })
+    }
+    if (m.anker) {
+        val room = s.anker.siteName ?: "Solar"
+        if (s.anker.configured && s.anker.updated > 0) parts("anker", room, "solar" to "Solar", "battery" to "Akku", "output" to "Ausgang", ("home" to "Haus").takeIf { s.anker.homeLoad != null })
+        else out += DeviceRef("anker", "Anker SOLIX", room)
+    }
     return out
 }
 
@@ -75,6 +87,9 @@ fun renameRoom(app: App, old: String, name: String): Boolean {
     app.prefs.customRooms = app.prefs.customRooms.map { if (it == old) n else it }.distinct()
     if (old in app.prefs.hiddenRooms) app.prefs.hiddenRooms = app.prefs.hiddenRooms - old + n
     app.prefs.roomOrder = order.map { if (it == old) n else it }.distinct()
+    // Die Kachel „Alle Lichter“ hängt am Raumnamen
+    if (lightsKey(old) in app.prefs.hiddenDevices) app.prefs.hiddenDevices = app.prefs.hiddenDevices - lightsKey(old) + lightsKey(n)
+    app.prefs.deviceOrder = app.prefs.deviceOrder.map { if (it == lightsKey(old)) lightsKey(n) else it }.distinct()
     changed(app)
     return true
 }

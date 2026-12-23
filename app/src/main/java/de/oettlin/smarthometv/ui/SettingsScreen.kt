@@ -82,7 +82,7 @@ fun SettingsScreen(app: App, onBack: () -> Unit) {
     val hover = remember { mutableStateOf("") }
     fun rowMod(key: String) = Modifier.focusRequester(rowFocus(key)).onFocusChanged { if (it.isFocused) hover.value = key }
     Box(Modifier.fillMaxSize().bestSeatBackground(dim = true)) {
-      Column(Modifier.fillMaxSize().popIn(from = 0.97f).padding(top = 28.dp)) {
+      Column(Modifier.fillMaxSize().padding(top = 28.dp)) {
         Text(if (page.isEmpty()) "Einstellungen" else pageTitle(page), fontSize = 30.sp, fontWeight = FontWeight.SemiBold, color = BS.TextDim,
             modifier = Modifier.align(Alignment.CenterHorizontally))
         Row(Modifier.fillMaxSize()) {

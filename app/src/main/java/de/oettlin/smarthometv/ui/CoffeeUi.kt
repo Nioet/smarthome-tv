@@ -152,6 +152,7 @@ fun CoffeeDialog(app: App, s: HcState, onDismiss: () -> Unit) {
                 ChipButton(if (s.isOn) "Standby" else "Einschalten", selected = s.isOn, modifier = Modifier.focusRequester(focus)) {
                     app.homeConnect.setPower(!s.isOn)
                 }
+                s.appliance?.haId?.let { TileMenuChip("hc:$it") }
             }
             val drinks = DRINKS.filter { s.programs.isEmpty() || it.first in s.programs }
             if (drinks.isNotEmpty()) {

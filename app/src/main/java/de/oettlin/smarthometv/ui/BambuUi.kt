@@ -53,9 +53,9 @@ fun bambuTemps(p: BambuPrinter): String = listOfNotNull(
 fun BambuTile(p: BambuPrinter, onClick: () -> Unit) {
     AccessoryTile(
         Icons.Rounded.Print, BS.Accent, p.name, bambuStatus(p), on = p.active,
-        tone = when { !p.online -> Tone.OFF; p.failed && p.gcodeState != "IDLE" -> Tone.BAD; p.paused -> Tone.WARN; p.printing -> Tone.ACTIVE; p.finished -> Tone.GOOD; else -> Tone.OFF },
+        tone = when { !p.online -> Tone.OFF; p.failed && p.gcodeState != "IDLE" -> Tone.BAD; p.paused -> Tone.WARN; p.printing -> Tone.ACTIVE; p.finished -> Tone.DONE; else -> Tone.OFF },
         warn = p.hms > 0 && p.active,
-        effect = if (p.active) TileEffect.Progress((p.percent ?: 0) / 100f, p.printing) else null,
+        effect = if (p.active) TileEffect.Progress((p.percent ?: 0) / 100f) else null,
         onClick = onClick,
     )
 }

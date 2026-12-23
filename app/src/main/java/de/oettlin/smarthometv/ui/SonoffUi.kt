@@ -26,5 +26,5 @@ fun airGuardPoor(a: AirGuard): Boolean = (a.co2 ?: 0.0) > 1000.0 || (a.pm25 ?: 0
 /** One AirGuard (read-only, no action on OK). */
 @Composable
 fun AirGuardTile(a: AirGuard) {
-    AccessoryTile(Icons.Rounded.Air, BS.Accent, a.name, airGuardStatus(a), on = a.online && !airGuardPoor(a), warn = !a.online || airGuardPoor(a), onClick = {})
+    AccessoryTile(Icons.Rounded.Air, BS.Accent, a.name, airGuardStatus(a), on = false, tone = Tone.GOOD, warn = !a.online || airGuardPoor(a), onClick = {})
 }

@@ -17,6 +17,5 @@ fun merossStatus(c: MerossChannel): String = when {
 @Composable
 fun MerossTile(app: App, c: MerossChannel) {
     AccessoryTile(Icons.Rounded.Power, BS.Accent, c.name, merossStatus(c), on = c.reachable && c.on, warn = !c.reachable,
-        effect = c.power?.takeIf { c.on && it > 1 }?.let { TileEffect.Flow(it.toFloat()) },
         onClick = { if (c.reachable) app.meross.set(c, !c.on) })
 }

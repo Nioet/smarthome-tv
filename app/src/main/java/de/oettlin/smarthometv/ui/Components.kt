@@ -1,5 +1,8 @@
 package de.oettlin.smarthometv.ui
 
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.FocusRequester
@@ -58,8 +61,6 @@ import de.oettlin.smarthometv.R
 val ICON_CIRCLE = 28.dp
 val TILE_PADDING = 10.dp
 val TILE_RADIUS = ICON_CIRCLE / 2 + TILE_PADDING   // 24
-/** Im Anordnen-Modus sind die Kacheln gesperrt: nicht auswählbar, nur die Räume. */
-val LocalTilesLocked = androidx.compose.runtime.compositionLocalOf { false }
 
 val PANEL_PADDING = 14.dp
 val PANEL_RADIUS = TILE_RADIUS + PANEL_PADDING     // 38, konzentrisch zur Kachel
@@ -126,7 +127,10 @@ object BS {
 fun Modifier.bestSeatBackground(dim: Boolean = false): Modifier = this.drawWithCache {
     // Einmal in ein Bild zeichnen: vier bildschirmgroße Verläufe in jedem Bild der Effekte überforderten den
     // Grafikchip des TV (70 ms pro Bild), ein fertiges Bild kostet fast nichts.
-    val w = size.width.toInt().coerceAtLeast(1); val h = size.height.toInt().coerceAtLeast(1)
+    // Weiche Verläufe brauchen keine volle Auflösung: ein Viertel der Kanten spart Speicher und Bandbreite.
+    val full = androidx.compose.ui.unit.IntSize(size.width.toInt().coerceAtLeast(1), size.height.toInt().coerceAtLeast(1))
+    val w = (full.width / 4).coerceAtLeast(1); val h = (full.height / 4).coerceAtLeast(1)
+    val size = androidx.compose.ui.geometry.Size(w.toFloat(), h.toFloat())
     val light = BS.light
     val img = androidx.compose.ui.graphics.ImageBitmap(w, h)
     androidx.compose.ui.graphics.drawscope.CanvasDrawScope().draw(this, layoutDirection, androidx.compose.ui.graphics.Canvas(img), size) {
@@ -141,7 +145,7 @@ fun Modifier.bestSeatBackground(dim: Boolean = false): Modifier = this.drawWithC
         glow(Color(0xFFD9643A), 0.45f, 1.05f, 0.55f)   // warm
         glow(Color(0xFF1E9C9A), 0.95f, 1.00f, 0.35f)   // türkis
     }
-    onDrawBehind { drawImage(img) }
+    onDrawBehind { drawImage(img, dstSize = full, filterQuality = androidx.compose.ui.graphics.FilterQuality.Medium) }
 }
 
 /** Liest das Design von Best Seat (content://tv.bestseat.launcher.theme: light, glass, opacity). */
@@ -189,18 +193,21 @@ fun interTypography(): Typography {
 }
 
 /**
- * Farbsystem der Kacheln: die Farbe sagt, was der Zustand bedeutet.
- * Lichter sind aus schwarz und an gelb; alles andere ist ganz in der Farbe seines Zustands.
+ * Farbsystem der Kacheln: Eine farbige Fläche heißt „an“, „läuft“ oder „braucht Aufmerksamkeit“. Was nur in Ordnung ist
+ * ([calm]: Messwerte, Akku voll, Preis normal), bleibt neutral und trägt die Farbe nur im Symbol. So fällt auf, was wichtig ist.
+ * Weiße Schrift hat auf allen Flächen mindestens 4:1 Kontrast.
  */
-enum class Tone(val color: Color, val darkText: Boolean = false) {
+enum class Tone(val color: Color, val darkText: Boolean = false, val calm: Boolean = false) {
     OFF(Color(0x24FFFFFF)),
-    GOOD(Color(0xFF3BA761)),          // gut, günstig, OK, fertig
-    WARN(Color(0xFFD88618)),          // Achtung
-    BAD(Color(0xFFD3473F)),           // schlecht, teuer, Fehler
-    ACTIVE(Color(0xFF227CE7)),        // läuft
-    LIGHT(Color(0xFFE7C622), true),   // Licht an, Sonne
-    AIR(Color(0xFF40A1C5)),           // Luft, Wasser an
-    COFFEE(Color(0xFF9C6B3E)),        // Kaffee an
+    GOOD(Color(0xFF2F9A57), calm = true),   // gut, günstig, OK
+    INFO(Color(0xFF3D86EE), calm = true),   // neutraler Messwert
+    DONE(Color(0xFF278049)),                // fertig, bitte ausräumen
+    WARN(Color(0xFFB4650A)),                // Achtung
+    BAD(Color(0xFFC93C35)),                 // schlecht, teuer, Fehler
+    ACTIVE(Color(0xFF2468C4)),              // an, läuft
+    LIGHT(Color(0xFFF4CE4B), true),         // Licht an
+    AIR(Color(0xFF1C7C99)),                 // Luft, Wasser an
+    COFFEE(Color(0xFF8A5A30)),              // Kaffee an
 }
 
 /** Raumfläche: 80 % Weiß, darauf dunkle Überschrift. */
@@ -231,7 +238,8 @@ fun AccessoryTile(
     val stale = LocalStale.current
     val failures by de.oettlin.smarthometv.SwitchFeedback.failed.collectAsState()
     val failed = showsFailure && key.isNotEmpty() && key in failures
-    val t = when {
+    val asLight = key in LocalAsLight.current
+    val base = when {
         failed -> Tone.BAD
         warn -> Tone.BAD
         tone != null -> tone
@@ -239,90 +247,99 @@ fun AccessoryTile(
         on -> Tone.ACTIVE
         else -> Tone.OFF
     }
-    // Wie die Kacheln im Kontrollzentrum von Best Seat: grau (bzw. Glas), im Fokus weiß mit dunkler Schrift.
-    // Der Zustand steckt im farbigen Symbolkreis.
+    val t = if (asLight && base == Tone.ACTIVE) Tone.LIGHT else base
+    val shownIcon = if (asLight) Icons.Rounded.Lightbulb else icon
+    val shownEffect = if (asLight) (if (t == Tone.LIGHT) TileEffect.Light(1f) else null) else effect
     val shape = RoundedCornerShape(BS.tileRadius)
-    // Nach langem OK schickt das System beim Loslassen noch einen Klick: den schlucken,
-    // sonst schaltet z. B. die Kaffeemaschine ein, obwohl man nur ins Menü wollte.
-    var longPressed by remember { mutableStateOf(false) }
     var focused by remember { mutableStateOf(false) }
-    val locked = LocalTilesLocked.current
     val id = "$key/$name"
     val requester = remember { FocusRequester() }
     if (key.isNotEmpty()) androidx.compose.runtime.DisposableEffect(id) {
         TileFocus.register(id, requester)
         onDispose { TileFocus.unregister(id, requester) }
     }
-    // Farbwechsel (geschaltet, markiert) weich überblenden. Die Farbe wird erst beim Zeichnen gelesen: kein Neuaufbau je Bild.
-    val fill = androidx.compose.animation.animateColorAsState(when {
-        // Ganz in der Farbe des Zustands; aus = Fläche wie in Best Seat. Bei Glass scheint der Hintergrund auch durch die farbige Fläche ein wenig durch.
-        // Aus und markiert: nur heller, das Glas bleibt erkennbar
-        t == Tone.OFF -> if (focused) BS.TileOffFocused else BS.TileOff
-        focused -> androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.12f)
-        BS.glass -> t.color.copy(alpha = 0.86f)
+    val neutral = t == Tone.OFF || t.calm
+    // Ohne Überblenden und Vergrößern: jeder Schritt mit den Pfeilen ist so ein einziges Bild, das schafft auch ein langsamer TV.
+    val fill = when {
+        neutral -> if (focused) BS.TileOffFocused else BS.TileOff
+        focused -> androidx.compose.ui.graphics.lerp(t.color, Color.White, 0.10f)
         else -> t.color
-    }, androidx.compose.animation.core.tween(200), label = "tile")
-    val dim = androidx.compose.animation.core.animateFloatAsState(if (stale != null) 0.55f else 1f, androidx.compose.animation.core.tween(300), label = "stale")
+    }
+    val menu = LocalTileMenu.current
+    val ok = remember { OkPress() }
     Surface(
-        // Mit dem gespeicherten Stand nicht schalten: „umschalten“ könnte sonst das Falsche tun
-        onClick = { if (longPressed) longPressed = false else if (stale == null) onClick() },
-        onLongClick = onLongClick?.let { lc -> { if (stale == null) { longPressed = true; lc() } } },
-        modifier = modifier.graphicsLayer { alpha = dim.value }.focusRequester(requester).focusProperties { canFocus = !locked }
+        onClick = { if (stale == null) onClick() },
+        // OK selbst auswerten: lang öffnet das Fenster des Geräts, sonst das Menü der Kachel (ausblenden, als Licht …).
+        // Mit dem gespeicherten Stand nicht schalten: „umschalten“ könnte sonst das Falsche tun.
+        modifier = modifier.graphicsLayer { alpha = if (stale != null) 0.55f else 1f }.focusRequester(requester)
+            .onPreviewKeyEvent { e ->
+                ok.handle(e, short = { if (stale == null) onClick() },
+                    long = { if (onLongClick != null && stale == null) onLongClick() else if (key.isNotEmpty()) menu?.invoke(key) })
+            }
             .onFocusChanged { focused = it.isFocused; if (it.isFocused && key.isNotEmpty()) TileFocus.last = id }
-            .size(width = 156.dp, height = 96.dp),
+            .tileSize(LocalTileGrid.current),
         shape = ClickableSurfaceDefaults.shape(shape),
         colors = ClickableSurfaceDefaults.colors(
-            // Die Farbe zeichnet der Inhalt selbst (überblendet, siehe fill)
+            // Die Farbe zeichnet der Inhalt selbst (siehe fill)
             containerColor = Color.Transparent, focusedContainerColor = Color.Transparent, pressedContainerColor = Color.Transparent,
         ),
-        border = BS.glassEdge?.let { ClickableSurfaceDefaults.border(border = Border(it, shape = shape), focusedBorder = Border(it, shape = shape)) }
-            ?: ClickableSurfaceDefaults.border(),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f, pressedScale = 0.96f),
+        // Markiert: deutlicher Rahmen, aus drei Metern auf jeder Farbe zu sehen
+        border = ClickableSurfaceDefaults.border(
+            border = BS.glassEdge?.let { Border(it, shape = shape) } ?: Border.None,
+            focusedBorder = Border(BorderStroke(3.dp, if (BS.light) BS.Accent else Color.White), shape = shape)),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f),
     ) {
-        val off = t == Tone.OFF
-        val sky = effect?.opaque == true
+        val sky = shownEffect?.opaque == true
+        val battery = shownEffect is TileEffect.Battery
         val fg = when {
             sky -> Color.White
-            off -> BS.Text
-            t.darkText -> Color(0xFF3D2E00)
+            neutral -> BS.Text
+            t.darkText -> Color(0xFF2E2300)
             else -> Color.White
         }
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill.value) }) {
-        effect?.let { TileEffectLayer(it, Modifier.matchParentSize()) }
-        // Glas über der Fläche (auch über der farbigen): Glanz oben, wie Glass in Best Seat
-        Column(Modifier.fillMaxSize().then(if (BS.glass) Modifier.background(Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (off) 0.10f else 0.24f), 0.5f to Color.White.copy(alpha = 0.03f), 1f to Color.Transparent)) else Modifier)
-            .padding(TILE_PADDING)) {
+        Box(Modifier.fillMaxSize().drawBehind { drawRect(fill) }) {
+        shownEffect?.let { TileEffectLayer(it, if (t.calm) t.color else if (neutral) BS.Text else Color.White, Modifier.matchParentSize()) }
+        Column(Modifier.fillMaxSize().padding(TILE_PADDING)) {
             Box(
                 Modifier
                     .size(ICON_CIRCLE)
                     .background(
                         when {
-                            sky -> Color.White.copy(alpha = 0.22f)
-                            off && BS.light -> Color.Black.copy(alpha = 0.08f)
+                            t.calm && !sky && !battery -> t.color
+                            neutral && BS.light && !sky -> Color.Black.copy(alpha = 0.08f)
                             t.darkText -> Color.Black.copy(alpha = 0.12f)
-                            else -> Color.White.copy(alpha = 0.22f)
+                            else -> Color.White.copy(alpha = 0.20f)
                         },
                         CircleShape,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(icon, contentDescription = null, tint = fg, modifier = Modifier.size(18.dp))
+                Icon(shownIcon, contentDescription = null, tint = if (t.calm && !sky && !battery) Color.White else fg, modifier = Modifier.size(18.dp))
             }
             Spacer(Modifier.weight(1f))
-            // Auf der Akku-Füllung (und dem Himmel) ein weicher Schatten, damit die Schrift auf jeder Füllhöhe lesbar bleibt
-            val shadow = if (effect is TileEffect.Battery || sky) androidx.compose.ui.text.TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(Color.Black.copy(alpha = 0.55f), Offset(0f, 1f), 6f)) else androidx.compose.ui.text.TextStyle.Default
-            Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg, style = shadow)
-            Text(if (failed || stale?.failed == true) "Nicht erreichbar" else status, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = shadow,
-                color = if (off && !sky && effect !is TileEffect.Battery) BS.TextDim else fg.copy(alpha = if (effect is TileEffect.Battery) 1f else 0.85f))
+            Text(name, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, color = fg)
+            Text(if (failed || stale?.failed == true) "Nicht erreichbar" else status, fontSize = 13.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                color = fg.copy(alpha = if (neutral && !sky && !battery) 0.72f else 0.90f))
         }
-        // Langes OK öffnet mehr: drei Punkte oben rechts
-        if (onLongClick != null) Icon(Icons.Rounded.MoreHoriz, contentDescription = "Mehr mit langem OK", tint = fg.copy(alpha = if (focused) 0.95f else 0.5f),
+        // Langes OK öffnet mehr: nur an der markierten Kachel zeigen
+        if (focused && (onLongClick != null || (menu != null && key.isNotEmpty()))) Icon(Icons.Rounded.MoreHoriz, contentDescription = "Mehr mit langem OK", tint = fg.copy(alpha = 0.9f),
             modifier = Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 10.dp).size(18.dp))
         }
     }
 }
+
+/** Breite der Kacheln im Raster: so viele Spalten wie passen, und die füllen die ganze Breite. 0 = Standardbreite. */
+class TileGrid { var width by androidx.compose.runtime.mutableIntStateOf(0) }
+val LocalTileGrid = androidx.compose.runtime.staticCompositionLocalOf { TileGrid() }
+
+/** Liest die Breite erst beim Messen: ändert sie sich, wird nichts neu aufgebaut. */
+private fun Modifier.tileSize(grid: TileGrid) = layout { m, _ ->
+    val p = m.measure(androidx.compose.ui.unit.Constraints.fixed(if (grid.width > 0) grid.width else TILE_W.roundToPx(), TILE_H.roundToPx()))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
+
+val TILE_W = 156.dp
+val TILE_H = 92.dp
 
 /** Kleine Statuspille unter der Überschrift, ganz in der Farbe ihres Zustands. */
 @Composable
@@ -347,8 +364,9 @@ fun humidityTone(p: Int): Tone = when { p in 40..60 -> Tone.GOOD; p in 30..70 ->
 fun batteryTone(soc: Double?): Tone = when { soc == null -> Tone.OFF; soc >= 50 -> Tone.GOOD; soc >= 20 -> Tone.WARN; else -> Tone.BAD }
 fun priceTone(level: String?): Tone = when (level) {
     "VERY_CHEAP", "CHEAP" -> Tone.GOOD
-    "NORMAL" -> Tone.WARN
-    "EXPENSIVE", "VERY_EXPENSIVE" -> Tone.BAD
+    "NORMAL" -> Tone.INFO
+    "EXPENSIVE" -> Tone.WARN
+    "VERY_EXPENSIVE" -> Tone.BAD
     else -> Tone.OFF
 }
 
