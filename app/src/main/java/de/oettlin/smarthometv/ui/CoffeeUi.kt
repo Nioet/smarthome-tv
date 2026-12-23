@@ -175,21 +175,27 @@ fun CoffeeDialog(app: App, s: HcState, onDismiss: () -> Unit) {
 /** Anmeldung: QR-Code zum Scannen und Code zum Abtippen. */
 @Composable
 fun HomeConnectLoginDialog(s: HcState, onDismiss: () -> Unit) {
-    val login = s.login ?: return
+    val l = s.login ?: return
+    CodeLoginDialog("Bei Home Connect anmelden", l.verifyUri, l.verifyUriComplete, l.userCode, "Dann mit deinem Home-Connect-Konto anmelden und zustimmen. Der TV wartet hier.", onDismiss)
+}
+
+/** [complete]: Adresse samt Code für den QR-Code. */
+@Composable
+fun CodeLoginDialog(title: String, uri: String, complete: String, code: String, note: String, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Row(
             Modifier.popIn().width(760.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp),
             horizontalArrangement = Arrangement.spacedBy(32.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            QrCode(login.verifyUriComplete, Modifier.size(220.dp))
+            QrCode(complete, Modifier.size(220.dp))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Bei Home Connect anmelden", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+                Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = BS.Text)
                 Text("QR-Code mit dem Handy scannen oder diese Seite öffnen:", fontSize = 15.sp, color = BS.TextDim)
-                Text(login.verifyUri, fontSize = 16.sp, color = BS.Text)
+                Text(uri, fontSize = 16.sp, color = BS.Text)
                 Text("Code", fontSize = 15.sp, color = BS.TextDim)
-                Text(login.userCode, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Accent)
-                Text("Dann mit deinem Home-Connect-Konto anmelden und zustimmen. Der TV wartet hier.", fontSize = 14.sp, color = BS.TextDim)
+                Text(code, fontSize = 34.sp, fontWeight = FontWeight.Bold, color = BS.Accent)
+                Text(note, fontSize = 14.sp, color = BS.TextDim)
             }
         }
     }

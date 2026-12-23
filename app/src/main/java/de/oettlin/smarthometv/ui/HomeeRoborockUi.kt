@@ -139,9 +139,12 @@ fun HomeeDialog(app: App, n: HomeeNode, onDismiss: () -> Unit) {
 fun roborockStatus(d: RoborockDevice): String = if (!d.online) "Offline" else
     listOfNotNull(roborockStateName(d.state), d.battery?.let { "$it %" }).joinToString(" · ")
 
+/** Saugt oder wischt gerade (nicht: lädt, steht, fährt zurück). */
+fun roborockBusy(d: RoborockDevice) = d.state in setOf(5, 11, 16, 17, 18, 29) || (d.state ?: 0) in 6301..6310
+
 @Composable
 fun RoborockTile(d: RoborockDevice, onClick: () -> Unit) {
-    val working = d.state in setOf(5, 11, 16, 17, 18, 29) || (d.state ?: 0) in 6301..6310
+    val working = roborockBusy(d)
     AccessoryTile(Icons.Rounded.CleaningServices, BS.Accent, d.name, roborockStatus(d), on = d.online && working,
         tone = when { !d.online -> Tone.OFF; working -> Tone.ACTIVE; d.state == 8 || d.state == 100 -> Tone.GOOD; else -> Tone.OFF },
         warn = d.online && (d.state == 12 || (d.error ?: 0) > 0), onClick = onClick)

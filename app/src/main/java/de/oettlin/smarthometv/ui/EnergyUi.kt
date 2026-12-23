@@ -47,7 +47,7 @@ fun levelName(level: String) = when (level) {
     else -> ""
 }
 
-private fun levelColor(level: String) = when (level) {
+fun levelColor(level: String) = when (level) {
     "VERY_CHEAP", "CHEAP" -> Green
     "EXPENSIVE" -> Orange
     "VERY_EXPENSIVE" -> BS.Warn

@@ -8,6 +8,7 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | Funktion | Verbindung | Was die App kann |
 |---|---|---|
 | **Philips Hue** | lokal über die Hue Bridge | alle Lampen und Schalter nach Räumen, Helligkeit; Geräte mit „Ventilator“/„Lüfter“ im Namen erscheinen als Ventilator |
+| **tado° (V3, X)** | Cloud, Anmeldung mit Code am Handy | Temperatur, Luftfeuchtigkeit und Zieltemperatur je Raum; ohne Auto-Assist erlaubt tado 100 Abfragen am Tag, darum alle 30 Minuten |
 | **Comfee-/Midea-Luftentfeuchter** | lokal im WLAN (Midea-Protokoll V3) | Ein/Aus, Zielfeuchte, Modus, Lüfter, Raumfeuchte, Temperatur, Tank |
 | **Home Connect** (Bosch/Siemens) | Cloud | Kaffeevollautomat: Ein/Standby, Getränk starten, Meldungen (Wassertank leer …) |
 | **Tibber** | Cloud (offizielle API) | Strompreis jetzt, Verlauf heute/morgen als Diagramm, günstigste Zeit; mit Pulse: Verbrauch/Einspeisung live, kWh und Kosten heute |
@@ -31,9 +32,11 @@ Schnittstelle: `content://de.oettlin.smarthometv.summary/status`, nur lesbar, ei
 
 **Startseite bearbeiten:** Stift-Symbol oben rechts. Jeder Raum ist eine Spalte mit seinen Kacheln. OK nimmt eine Kachel oder einen ganzen Raum auf, die Pfeiltasten verschieben, OK legt ab. OK halten blendet aus oder wieder ein, Zurück beendet.
 
-**Schalter als Licht:** Schalter und Steckdosen (Hue, Shelly, Meross, homee) lassen sich im Menü der Kachel als Licht anzeigen. Sie zählen dann zu „Alle Lichter“ und werden damit auch ausgeschaltet.
+**Schalter als Licht oder Lüfter:** Im Menü der Kachel wechselt „Anzeigen als“ zwischen Schalter, Licht und Lüfter (Hue, Shelly, Meross, homee). Lichter zählen zu „Alle Lichter“ und werden damit auch ausgeschaltet, Lüfter erscheinen in der Übersicht.
 
-Geplante Erweiterungen (Tado, IKEA Dirigera, Roborock-Steuerung): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
+**Übersicht:** Grundriss mit Licht, Temperatur und Luftfeuchtigkeit je Raum, dazu Strom, Energie, Raumklima, Saugroboter, 3D-Druck und Lüfter. OK auf einen Raum zeigt seine Kacheln, OK halten schaltet sein Licht. Der Knopf oben rechts wechselt zwischen Übersicht und Kacheln, Zurück führt von den Kacheln zur Übersicht. Der Grundriss gehört zur Wohnung und liegt als eigene Datei auf dem Fernseher ([docs/GRUNDRISS.md](docs/GRUNDRISS.md)); ohne Datei erscheint ein Raster aus den Räumen.
+
+Geplante Erweiterungen (IKEA Dirigera, Roborock-Steuerung): siehe [docs/INTEGRATIONEN.md](docs/INTEGRATIONEN.md).
 
 ---
 

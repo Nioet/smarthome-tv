@@ -96,15 +96,17 @@ internal fun ActionRow(label: String, enabled: Boolean = true, onClick: () -> Un
 
 @Composable
 internal fun ToggleRow(label: String, on: Boolean, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) {
-    RowSurface({ onChange(!on) }, modifier = modifier) {
+    // Sofort umspringen, auch wenn der Aufrufer nur eine Einstellung schreibt und nichts neu zeichnet
+    var shown by remember(on) { mutableStateOf(on) }
+    RowSurface({ shown = !shown; onChange(shown) }, modifier = modifier) {
         Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(label, fontSize = 16.sp)
             Spacer(Modifier.weight(1f))
             // Schalter wie in tvOS
             Box(
                 Modifier.width(46.dp).height(26.dp)
-                    .background(if (on) BS.Accent else if (BS.light) Color(0xFFAAAEB6) else Color(0xFF60626A), RoundedCornerShape(13.dp)),
-                contentAlignment = if (on) Alignment.CenterEnd else Alignment.CenterStart,
+                    .background(if (shown) BS.Accent else if (BS.light) Color(0xFFAAAEB6) else Color(0xFF60626A), RoundedCornerShape(13.dp)),
+                contentAlignment = if (shown) Alignment.CenterEnd else Alignment.CenterStart,
             ) {
                 Box(Modifier.padding(3.dp).width(20.dp).height(20.dp).background(Color.White, RoundedCornerShape(10.dp)))
             }

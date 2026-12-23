@@ -1,5 +1,6 @@
 package de.oettlin.smarthometv.ui
 
+import androidx.compose.material.icons.rounded.Thermostat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -41,7 +42,7 @@ import de.oettlin.smarthometv.App
 // Titel, Symbol und Beschreibung der Einstellungsseiten.
 
 internal fun pageTitle(page: String) = when (page) {
-    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
+    "hue" -> "Philips Hue"; "comfee" -> "Luftentfeuchter"; "homee" -> "homee"; "shelly" -> "Shelly"; "meross" -> "Meross"; "sonoff" -> "Sonoff AirGuard"; "tado" -> "tado°"; "hc" -> "Home Connect"; "tibber" -> "Tibber"
     "anker" -> "Anker SOLIX"; "roborock" -> "Roborock"; "bambu" -> "Bambu Lab"; "homekit" -> "Apple Home"; "rooms" -> "Räume"; "devices" -> "Geräte"; "pin" -> "Sicherheit"
     "backup" -> "Backup"; "display" -> "Darstellung"; "island" -> "Einblendungen"; "background" -> "Hintergrund"; "about" -> "Über Smarthome TV"; else -> "Einstellungen"
 }
@@ -54,6 +55,7 @@ internal fun pageIcon(page: String): androidx.compose.ui.graphics.vector.ImageVe
     "shelly" -> Icons.Rounded.ToggleOn
     "meross" -> Icons.Rounded.Power
     "sonoff" -> Icons.Rounded.Air
+    "tado" -> Icons.Rounded.Thermostat
     "hc" -> Icons.Rounded.LocalCafe
     "tibber" -> Icons.Rounded.Bolt
     "anker" -> Icons.Rounded.SolarPower
@@ -77,6 +79,7 @@ internal fun pageDescription(page: String) = when (page) {
     "homee" -> "Geräte des homee-Würfels: Rollläden, Dimmer, Sensoren."
     "shelly" -> "Shelly-Schalter und Rollläden im Heimnetz, auch mit der Firmware Shelly-HomeKit."
     "meross" -> "Steckdosen von Meross."
+    "tado" -> "Heizung von tado°: Temperatur, Luftfeuchtigkeit und Zieltemperatur je Raum."
     "sonoff" -> "Luftqualität, Temperatur und Luftfeuchtigkeit vom Sonoff AirGuard."
     "hc" -> "Kaffeemaschine und Hausgeräte über Home Connect."
     "tibber" -> "Strompreis und, mit Pulse, der Verbrauch in Echtzeit."

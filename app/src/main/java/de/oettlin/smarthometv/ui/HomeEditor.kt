@@ -21,7 +21,10 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.OpenWith
+import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -210,9 +213,9 @@ private fun EditorRow(text: String, off: Boolean, marked: Boolean, held: Boolean
     }
 }
 
-/** Menü einer Kachel (langes OK): ausblenden, als Licht anzeigen, Raum, Platz. */
+/** Menü einer Kachel (langes OK): ausblenden, Raum, Platz; bei Schaltern [showAs]: als Schalter, Licht oder Lüfter anzeigen. */
 @Composable
-fun TileMenu(app: App, d: DeviceRef, room: String, canBeLight: Boolean, onMove: () -> Unit, onDismiss: () -> Unit) {
+fun TileMenu(app: App, d: DeviceRef, room: String, showAs: de.oettlin.smarthometv.ShowAs?, onMove: () -> Unit, onDismiss: () -> Unit) {
     var pickRoom by remember { mutableStateOf(false) }
     if (pickRoom) { RoomPicker(app, d, onDismiss); return }
     val focus = remember { FocusRequester() }
@@ -223,14 +226,26 @@ fun TileMenu(app: App, d: DeviceRef, room: String, canBeLight: Boolean, onMove: 
             Text("Raum: $room", fontSize = 14.sp, color = BS.TextDim)
             Spacer(Modifier.height(4.dp))
             Box(Modifier.focusRequester(focus)) {
-                if (canBeLight) { val on = d.key in app.prefs.asLight; ToggleRow("Als Licht anzeigen", on) { de.oettlin.smarthometv.setAsLight(app, d.key, it) } }
+                if (showAs != null) {
+                    // Jedes OK wechselt weiter; der Name in der Zeile springt sofort um
+                    var cur by remember { mutableStateOf(showAs) }
+                    RowSurface({ cur = de.oettlin.smarthometv.ShowAs.entries.let { l -> l[(l.indexOf(cur) + 1) % l.size] }; de.oettlin.smarthometv.setShowAs(app, d.key, cur) }) {
+                        Row(Modifier.fillMaxSize().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("Anzeigen als", fontSize = 16.sp)
+                            Spacer(Modifier.weight(1f))
+                            Icon(when (cur) { de.oettlin.smarthometv.ShowAs.LIGHT -> Icons.Rounded.Lightbulb; de.oettlin.smarthometv.ShowAs.FAN -> Icons.Rounded.Air; else -> Icons.Rounded.Power }, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(cur.title, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
                 else ActionRow("Verschieben", onClick = onMove)
             }
-            if (canBeLight) ActionRow("Verschieben", onClick = onMove)
+            if (showAs != null) ActionRow("Verschieben", onClick = onMove)
             if (!d.key.startsWith("lights:")) ActionRow("Anderer Raum") { pickRoom = true }
             ActionRow("Kachel ausblenden") { setDeviceHidden(app, d.key, true); onDismiss() }
             ActionRow("Ganzen Raum ausblenden") { setRoomHidden(app, room, true); onDismiss() }
-            Text("Wieder einblenden: Stift oben rechts.", fontSize = 13.sp, color = BS.TextDim, modifier = Modifier.padding(top = 4.dp))
+            Text("Wieder einblenden: in den Kacheln mit dem Stift oben rechts.", fontSize = 13.sp, color = BS.TextDim, modifier = Modifier.padding(top = 4.dp))
         }
     }
 }

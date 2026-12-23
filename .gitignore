@@ -11,3 +11,4 @@ venv/
 *.jks
 keystore.properties
 __pycache__/
+grundriss*.json

@@ -23,11 +23,11 @@ import java.io.Serializable
 data class HomeSnapshot(
     val comfee: ComfeeState, val hue: HueState, val hc: HcState, val tibber: TibberState, val anker: AnkerState,
     val homee: HomeeState, val robo: RoborockState, val shelly: ShellyState, val meross: MerossState,
-    val sonoff: SonoffState, val bambu: BambuState,
+    val sonoff: SonoffState, val bambu: BambuState, val tado: de.oettlin.smarthometv.tado.TadoState,
 )
 
 fun App.liveSnapshot() = HomeSnapshot(comfee.state.value, hue.state.value, homeConnect.state.value, tibber.state.value, anker.state.value,
-    homee.state.value, roborock.state.value, shelly.state.value, meross.state.value, sonoff.state.value, bambu.state.value)
+    homee.state.value, roborock.state.value, shelly.state.value, meross.state.value, sonoff.state.value, bambu.state.value, tado.state.value)
 
 /** [failed]: der Dienst hat schon einen Fehler gemeldet, sonst lädt er noch. */
 data class Stale(val failed: Boolean)
@@ -63,6 +63,7 @@ class HomeCache(private val app: App) {
             meross = pick("meross", l.meross, l.meross.configured && l.meross.channels.isEmpty(), l.meross.error) { it.copy(configured = true, error = l.meross.error) },
             sonoff = pick("sonoff", l.sonoff, l.sonoff.configured && l.sonoff.devices.isEmpty(), l.sonoff.error) { it.copy(configured = true, error = l.sonoff.error) },
             bambu = pick("bambu", l.bambu, l.bambu.loggedIn && l.bambu.printers.isEmpty(), l.bambu.error) { it.copy(configured = true, loggedIn = true, connected = false, error = l.bambu.error) },
+            tado = pick("tado", l.tado, l.tado.loggedIn && l.tado.rooms.isEmpty(), l.tado.error) { it.copy(configured = true, loggedIn = true, login = null, error = l.tado.error) },
         )
         return out to stale
     }
@@ -98,6 +99,7 @@ class HomeCache(private val app: App) {
             "homee" to s.homee, "roborock" to s.robo.copy(devices = s.robo.devices.map { it.copy(raw = "") }), "shelly" to s.shelly,
             "meross" to s.meross.copy(keyMessage = null), "sonoff" to s.sonoff.copy(rawKeys = ""),
             "bambu" to s.bambu.copy(printers = s.bambu.printers.map { it.copy(accessCode = "", rtspUrl = null) }, message = null),
+            "tado" to s.tado.copy(login = null),
         )
         if (stale.size >= all.size) return
         runCatching {

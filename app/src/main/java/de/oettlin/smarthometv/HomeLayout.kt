@@ -45,8 +45,8 @@ fun saveHomeRooms(app: App, rooms: List<HomeRoom>) {
 /** Etwas, das leuchtet: Hue-Lampe, homee-Lampe oder ein Schalter, den der Nutzer als Licht anzeigen lässt. */
 data class Lamp(val key: String, val on: Boolean, val reachable: Boolean, val hue: HueLight? = null)
 
-/** Schalter und Steckdosen, die sich als Licht anzeigen lassen. */
-fun canBeLight(s: HomeSnapshot, key: String): Boolean {
+/** Schalter und Steckdosen: lassen sich als Schalter, Licht oder Lüfter anzeigen. */
+fun isSwitch(s: HomeSnapshot, key: String): Boolean {
     val id = key.substringAfter(':')
     return when (key.substringBefore(':')) {
         "hue" -> s.hue.lights[id]?.kind?.let { it != HueKind.LIGHT } ?: false
@@ -79,17 +79,65 @@ fun allLamps(app: App, s: HomeSnapshot): List<Lamp> = deviceCatalog(app, s).mapN
 fun switchLamps(app: App, lamps: List<Lamp>, on: Boolean) {
     val use = lamps.filter { it.reachable && it.on != on }
     app.hue.setLights(use.mapNotNull { it.hue?.id }, on)
-    use.filter { it.hue == null }.forEach { l ->
-        val id = l.key.substringAfter(':')
-        when (l.key.substringBefore(':')) {
-            "shelly" -> app.shelly.state.value.channels.firstOrNull { it.key == id }?.let { app.shelly.set(it, on) }
-            "meross" -> app.meross.state.value.channels.firstOrNull { it.key == id }?.let { app.meross.set(it, on) }
-            "homee" -> app.homee.state.value.nodes[id.toIntOrNull()]?.let { n -> n.attr(HomeeType.ON_OFF)?.let { a -> app.homee.set(n.id, a.id, if (on) 1.0 else 0.0) } }
-        }
+    use.filter { it.hue == null }.forEach { switchDevice(app, it.key, on) }
+}
+
+private fun switchDevice(app: App, key: String, on: Boolean) {
+    val id = key.substringAfter(':')
+    when (key.substringBefore(':')) {
+        "shelly" -> app.shelly.state.value.channels.firstOrNull { it.key == id }?.let { app.shelly.set(it, on) }
+        "meross" -> app.meross.state.value.channels.firstOrNull { it.key == id }?.let { app.meross.set(it, on) }
+        "homee" -> app.homee.state.value.nodes[id.toIntOrNull()]?.let { n -> n.attr(HomeeType.ON_OFF)?.let { a -> app.homee.set(n.id, a.id, if (on) 1.0 else 0.0) } }
     }
 }
 
-fun setAsLight(app: App, key: String, light: Boolean) {
-    app.prefs.asLight = if (light) app.prefs.asLight + key else app.prefs.asLight - key
+// ------------------------------------------------------------------ Schalter als Licht oder Lüfter
+
+enum class ShowAs(val title: String) { SWITCH("Schalter"), LIGHT("Licht"), FAN("Lüfter") }
+
+/** Was der Nutzer gewählt hat (nur Abweichungen vom Standard). */
+fun showAsChoices(app: App): Map<String, ShowAs> =
+    app.prefs.asSwitch.associateWith { ShowAs.SWITCH } + app.prefs.asLight.associateWith { ShowAs.LIGHT } + app.prefs.asFan.associateWith { ShowAs.FAN }
+
+/** Wie ein Schalter gerade erscheint. Hue-Geräte mit „Lüfter“ im Namen sind von sich aus Lüfter. */
+fun showAs(app: App, s: HomeSnapshot, key: String): ShowAs = showAsChoices(app)[key]
+    ?: if (key.startsWith("hue:") && s.hue.lights[key.substringAfter(':')]?.kind == HueKind.FAN) ShowAs.FAN else ShowAs.SWITCH
+
+fun setShowAs(app: App, key: String, v: ShowAs) {
+    fun Set<String>.with(on: Boolean) = if (on) this + key else this - key
+    app.prefs.asLight = app.prefs.asLight.with(v == ShowAs.LIGHT)
+    app.prefs.asFan = app.prefs.asFan.with(v == ShowAs.FAN)
+    app.prefs.asSwitch = app.prefs.asSwitch.with(v == ShowAs.SWITCH)
     app.roomChanges.value++
+}
+
+data class Fan(val key: String, val name: String, val on: Boolean, val reachable: Boolean)
+
+fun fans(app: App, s: HomeSnapshot): List<Fan> = deviceCatalog(app, s).filter { isSwitch(s, it.key) && showAs(app, s, it.key) == ShowAs.FAN }.mapNotNull { d ->
+    val id = d.key.substringAfter(':')
+    when (d.key.substringBefore(':')) {
+        "hue" -> s.hue.lights[id]?.let { Fan(d.key, d.name, it.on, it.reachable) }
+        "shelly" -> s.shelly.channels.firstOrNull { it.key == id }?.let { Fan(d.key, d.name, it.on, it.reachable) }
+        "meross" -> s.meross.channels.firstOrNull { it.key == id }?.let { Fan(d.key, d.name, it.on, it.reachable) }
+        "homee" -> s.homee.nodes[id.toIntOrNull()]?.let { n -> Fan(d.key, d.name, (n.attr(HomeeType.ON_OFF)?.value ?: 0.0) > 0, n.available) }
+        else -> null
+    }
+}
+
+// ------------------------------------------------------------------ Raumklima
+
+data class Climate(val key: String, val room: String, val temperature: Double?, val humidity: Double?)
+
+/** Alle Messstellen für Temperatur und Luftfeuchtigkeit. */
+fun climates(app: App, s: HomeSnapshot): List<Climate> = deviceCatalog(app, s).mapNotNull { d ->
+    val id = d.key.substringAfter(':'); val room = roomFor(app, d)
+    when (d.key.substringBefore(':')) {
+        "comfee#temperature" -> s.comfee.status?.let { Climate(d.key, room, it.temperature, it.currentHumidity.toDouble()) }
+        "sonoff" -> s.sonoff.devices.firstOrNull { it.id == id && it.online }?.let { Climate(d.key, room, it.temperature, it.humidity) }
+        "tado" -> s.tado.rooms.firstOrNull { "${it.id}" == id }?.let { Climate(d.key, room, it.temperature, it.humidity) }
+        // Dimmer und Rollladenschalter melden ihre eigene Gerätetemperatur, nicht die des Raums
+        "homee" -> s.homee.nodes[id.toIntOrNull()]?.takeIf { n -> n.available && listOf(HomeeType.ON_OFF, HomeeType.DIMMING_LEVEL, HomeeType.POSITION, HomeeType.UP_DOWN).none { n.attr(it) != null } }
+            ?.let { n -> Climate(d.key, room, n.attr(HomeeType.TEMPERATURE)?.value, n.attr(HomeeType.RELATIVE_HUMIDITY)?.value) }
+        else -> null
+    }?.takeIf { it.temperature != null || it.humidity != null }
 }

@@ -29,6 +29,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.SpaceDashboard
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Hvac
 import androidx.compose.material.icons.rounded.LocalDrink
@@ -92,6 +95,7 @@ private sealed interface Detail {
     data class Light(val id: String) : Detail
     data class Room(val name: String) : Detail
     data class Menu(val key: String) : Detail
+    data class Tado(val id: Int) : Detail
 }
 
 /**
@@ -122,10 +126,11 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
     val merossLive by app.meross.state.collectAsStateWithLifecycle()
     val sonoffLive by app.sonoff.state.collectAsStateWithLifecycle()
     val bambuLive by app.bambu.state.collectAsStateWithLifecycle()
+    val tadoLive by app.tado.state.collectAsStateWithLifecycle()
     val roomTick by app.roomChanges.collectAsStateWithLifecycle()
     val perRow by app.tilesPerRow.collectAsStateWithLifecycle()
     // Was ein Dienst noch nicht geliefert hat, kommt gedimmt aus dem gespeicherten Stand
-    val live = de.oettlin.smarthometv.HomeSnapshot(comfeeLive, hueLive, coffeeLive, tibberLive, ankerLive, homeeLive, roboLive, shellyLive, merossLive, sonoffLive, bambuLive)
+    val live = de.oettlin.smarthometv.HomeSnapshot(comfeeLive, hueLive, coffeeLive, tibberLive, ankerLive, homeeLive, roboLive, shellyLive, merossLive, sonoffLive, bambuLive, tadoLive)
     val (snap, stale) = remember(live) { app.homeCache.fill(live) }
     val comfee = snap.comfee; val hue = snap.hue; val coffee = snap.hc; val tibber = snap.tibber; val anker = snap.anker; val homee = snap.homee
     val robo = snap.robo; val shelly = snap.shelly; val meross = snap.meross; val sonoff = snap.sonoff; val bambu = snap.bambu
@@ -133,14 +138,21 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
     // Räume und Kacheln in der Reihenfolge des Nutzers (roomTick: im Menü oder in den Einstellungen geändert)
     val all = remember(snap, roomTick, modules) { de.oettlin.smarthometv.homeRooms(app, snap) }
     val hiddenKeys = remember(roomTick) { app.prefs.hiddenDevices }
-    val asLight = remember(roomTick) { app.prefs.asLight }
+    val shownAs = remember(roomTick) { de.oettlin.smarthometv.showAsChoices(app) }
     val rooms = remember(all, hiddenKeys) { all.filter { !it.hidden }.map { r -> r.copy(devices = r.devices.filter { it.key !in hiddenKeys }) }.filter { it.devices.isNotEmpty() } }
-    val lamps = remember(all, asLight) { all.associate { r -> r.name to r.devices.mapNotNull { de.oettlin.smarthometv.lampOf(app, snap, it) } } }
+    val lamps = remember(all, shownAs) { all.associate { r -> r.name to r.devices.mapNotNull { de.oettlin.smarthometv.lampOf(app, snap, it) } } }
     val gear = remember { FocusRequester() }
+    var overview by remember { mutableStateOf(app.prefs.homeOverview) }
+    var sheet by remember { mutableStateOf<OverviewTarget.Tiles?>(null) }   // Kacheln eines Raums, aus der Übersicht geöffnet
+    LaunchedEffect(Unit) { app.tado.wake() }
+    // Zurück führt von den Kacheln zur Übersicht, erst von dort aus der App
+    androidx.activity.compose.BackHandler(enabled = !overview && modules.any) { overview = true; app.prefs.homeOverview = true }
     val focusManager = LocalFocusManager.current
     // Start auf der zuletzt benutzten Kachel; gibt es sie (noch) nicht, auf der ersten. Sobald jemand selbst navigiert, nicht mehr eingreifen.
     val navigated = remember { booleanArrayOf(false) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(overview) {
+        if (overview) return@LaunchedEffect   // die Übersicht setzt ihren Fokus selbst
+        navigated[0] = false
         val want = TileFocus.last.ifEmpty { app.prefs.lastTile }
         delay(60)
         var fallback = false
@@ -152,7 +164,7 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
             delay(100)
         }
     }
-    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { app.prefs.lastTile = TileFocus.last } }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (TileFocus.last.isNotEmpty()) app.prefs.lastTile = TileFocus.last } }
 
     Box(
         Modifier
@@ -160,7 +172,7 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
             .onPreviewKeyEvent { navigated[0] = true; false }
             .bestSeatBackground(),
     ) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalTileMenu provides { k -> detail = Detail.Menu(k) }, LocalAsLight provides asLight) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalTileMenu provides { k -> detail = Detail.Menu(k) }, LocalShowAs provides shownAs) {
         val layoutKey = rooms.map { it.name to it.devices.size }
         // Erst zeigen, wenn alle eingeschalteten Dienste ihre ersten Daten haben (höchstens 4 s): sonst ordnet sich die Seite beim Öffnen mehrfach neu
         var timeUp by remember { mutableStateOf(false) }
@@ -176,13 +188,35 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
             (!modules.shelly || !shelly.configured || shelly.channels.isNotEmpty() || shelly.error != null) &&
             (!modules.meross || !meross.configured || meross.channels.isNotEmpty() || meross.error != null) &&
             (!modules.sonoff || !sonoff.configured || sonoff.updated > 0 || sonoff.error != null) &&
-            (!modules.bambu || !bambu.loggedIn || bambu.printers.isNotEmpty() || bambu.error != null))
+            (!modules.bambu || !bambu.loggedIn || bambu.printers.isNotEmpty() || bambu.error != null) &&
+            (!modules.tado || !tadoLive.loggedIn || snap.tado.rooms.isNotEmpty() || tadoLive.error != null))
+        val everyLamp = lamps.values.flatten()
+        val header: @Composable () -> Unit = {
+            val fansOn = remember(snap, shownAs) { de.oettlin.smarthometv.fans(app, snap).filter { it.on && it.reachable }.map { it.name } }
+            Header(comfee, everyLamp, fansOn, coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
+                onAllOff = if (everyLamp.isNotEmpty() && "hue" !in stale) ({ de.oettlin.smarthometv.switchLamps(app, everyLamp, false) }) else null, onEdit = if (overview) null else ({ onEdit("") }),
+                overview = overview, onSwitch = if (modules.any) ({ overview = !overview; app.prefs.homeOverview = overview }) else null)
+        }
+        if (overview && modules.any) {
+            val own = remember(roomTick) { FloorPlan.saved(app) }
+            val names = remember(all, shownAs) { gridRooms(app, snap, all) }
+            val plan = remember(own, names) { own ?: FloorPlan.grid(names) }
+            val contents = remember(all, shownAs, plan) { planContents(app, snap, all, plan) }
+            Overview(app, snap, plan, contents, "hue" !in stale, header) { t ->
+                when (t) {
+                    is OverviewTarget.Tiles -> sheet = t.takeIf { it.keys.isNotEmpty() }
+                    OverviewTarget.Tibber -> detail = Detail.Tibber
+                    OverviewTarget.Anker -> detail = Detail.Anker
+                    is OverviewTarget.Robo -> detail = Detail.Robo(t.duid)
+                    is OverviewTarget.Printer -> detail = Detail.Bambu(t.serial)
+                    OverviewTarget.Settings -> onOpenSettings()
+                }
+            }
+        } else
         // Oben/unten kein Rand außerhalb des Scrollbereichs: sonst schneidet er die Räume 24 dp vor dem Bildschirmrand ab
         FitToScreen(Modifier.fillMaxSize().padding(horizontal = 32.dp - TILE_BLEED), app.prefs, layoutKey, ready, perRow) {
         Column(Modifier.padding(horizontal = TILE_BLEED, vertical = 28.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-            val everyLamp = lamps.values.flatten()
-            Header(comfee, everyLamp, hue.lights.values.filter { it.kind == HueKind.FAN && it.on && "hue:${it.id}" !in asLight }.map { it.name }, coffee, if (modules.tibber) priceSummary(tibber) else null, tibber.current?.level, gear, onOpenSettings,
-                onAllOff = if (everyLamp.isNotEmpty() && "hue" !in stale) ({ de.oettlin.smarthometv.switchLamps(app, everyLamp, false) }) else null, onEdit = { onEdit("") })
+            header()
 
             // Luftentfeuchter und Räume nebeneinander, bei Bedarf umbrechend – so passt alles auf einen Bildschirm
             // Hoch aus dem obersten Raum und Links aus der ersten Kachel führen aufs Zahnrad: kürzester Weg in die Einstellungen
@@ -207,23 +241,44 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
                                 val kind = d.key.substringBefore(':').substringBefore('#')
                                 androidx.compose.runtime.CompositionLocalProvider(LocalTileKey provides d.key, LocalStale provides (stale[d.key] ?: stale[if (kind == "lights") "hue" else kind])) {
                                     if (kind == "lights") RoomLightTile(app, lamps[room.name].orEmpty()) { detail = Detail.Room(room.name) }
-                                    else DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, onOpenSettings) { detail = it }
+                                    else DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, snap.tado, onOpenSettings) { detail = it }
                                 }
                             } }
                         }
                     }
                 }
             }
+            val hiddenRooms = all.count { it.hidden }
+            if (hiddenRooms > 0 && rooms.isNotEmpty()) Text(if (hiddenRooms == 1) "1 Raum ist ausgeblendet (Stift oben rechts)." else "$hiddenRooms Räume sind ausgeblendet (Stift oben rechts).", fontSize = 14.sp, color = BS.TextDim)
             if (rooms.isEmpty() && all.isNotEmpty()) Text("Alle Kacheln sind ausgeblendet. Mit dem Stift oben rechts holst du sie zurück.", fontSize = 16.sp, color = BS.TextDim)
             hue.error?.takeIf { modules.hue }?.let { e -> Text("Hue: $e", fontSize = 14.sp, color = BS.Warn) }
             if (!modules.any) EmptyState(onOpenSettings)
         }
         }
 
+        sheet?.let { t ->
+            // Alle Kacheln eines Raums oder Themas: schalten und öffnen wie auf der Startseite
+            DetailPanel(t.title, "OK schaltet, OK halten öffnet mehr", { sheet = null }) {
+                val first = remember { FocusRequester() }
+                LaunchedEffect(Unit) { delay(100); runCatching { first.requestFocus() } }
+                val byKey = all.flatMap { it.devices }.associateBy { it.key }
+                Box(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()).padding(4.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(Modifier.focusRequester(first).focusGroup(), horizontalArrangement = Arrangement.spacedBy(TILE_GAP), verticalArrangement = Arrangement.spacedBy(TILE_GAP)) {
+                        t.keys.mapNotNull { byKey[it] }.forEach { d -> key(d.key) {
+                            val kind = d.key.substringBefore(':').substringBefore('#')
+                            androidx.compose.runtime.CompositionLocalProvider(LocalTileKey provides d.key, LocalStale provides (stale[d.key] ?: stale[kind])) {
+                                DeviceTiles(app, d, coffee, comfee, hue, tibber, anker, homee, robo, shelly, meross, sonoff, bambu, snap.tado, onOpenSettings) { detail = it }
+                            }
+                        } }
+                    }
+                }
+            }
+        }
         when (val d = detail) {
             Detail.Comfee -> ComfeeDialog(app, comfee) { detail = null }
             Detail.Coffee -> CoffeeDialog(app, coffee) { detail = null }
             Detail.Tibber -> TibberDialog(tibber) { detail = null }
+            is Detail.Tado -> snap.tado.rooms.firstOrNull { it.id == d.id }?.let { r -> TadoDialog(app, r) { detail = null } }
             Detail.Anker -> AnkerDialog(anker) { detail = null }
             is Detail.Device -> coffee.devices[d.haId]?.let { dev -> DeviceDialog(app, dev) { detail = null } }
             is Detail.Homee -> homee.nodes[d.id]?.let { n -> HomeeDialog(app, n) { detail = null } }
@@ -233,7 +288,7 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
             is Detail.Room -> RoomDialog(app, d.name, lamps[d.name].orEmpty(), hue) { detail = null }
             is Detail.Menu -> all.firstOrNull { r -> r.devices.any { it.key == d.key } }?.let { r ->
                 val ref = r.devices.first { it.key == d.key }
-                TileMenu(app, ref, r.name, de.oettlin.smarthometv.canBeLight(snap, d.key), onMove = { onEdit(d.key) }) { detail = null }
+                TileMenu(app, ref, r.name, if (de.oettlin.smarthometv.isSwitch(snap, d.key)) de.oettlin.smarthometv.showAs(app, snap, d.key) else null, onMove = { onEdit(d.key) }) { detail = null }
             }
             null -> Unit
         }
@@ -246,17 +301,28 @@ private fun Home(app: App, onOpenSettings: () -> Unit, onEdit: (String) -> Unit)
 
 @Composable
 private fun Header(comfee: ComfeeState, lights: List<de.oettlin.smarthometv.Lamp>, fansOn: List<String>, coffee: de.oettlin.smarthometv.homeconnect.HcState, price: String?, priceLevel: String?, gear: FocusRequester, onOpenSettings: () -> Unit,
-    onAllOff: (() -> Unit)?, onEdit: () -> Unit) {
+    onAllOff: (() -> Unit)?, onEdit: (() -> Unit)?, overview: Boolean, onSwitch: (() -> Unit)?) {
     var hint by remember { mutableStateOf("") }   // Name des markierten Knopfs
     // Alles in einer Zeile: spart Höhe für die Kacheln und nutzt die Breite
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Zuhause", fontSize = 32.sp, fontWeight = FontWeight.Bold, color = BS.Text, modifier = Modifier.padding(end = 10.dp))
-            HeaderPills(comfee, lights, fansOn, coffee, price, priceLevel)
-            Spacer(Modifier.weight(1f))
+            // Die Übersicht zeigt Klima, Preis und Lüfter schon groß
+            FittingRow(Modifier.weight(1f)) { if (overview) HeaderPills(ComfeeState(), lights, emptyList(), coffee, null, null) else HeaderPills(comfee, lights, fansOn, coffee, price, priceLevel) }
             Text(hint, fontSize = 15.sp, color = BS.TextDim, maxLines = 1)
             fun named(name: String) = Modifier.onFocusChanged { if (it.isFocused) hint = name else if (hint == name) hint = "" }
-            // Von den Kacheln kommend zuerst aufs Zahnrad, nicht auf „Alle Lichter aus“
+            // Von unten kommend zuerst auf den Wechsel Übersicht/Kacheln, nicht auf „Alle Lichter aus“
             Row(Modifier.focusProperties { enter = { gear } }.focusGroup(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (onSwitch != null) Surface(
+                    onClick = onSwitch, modifier = Modifier.focusRequester(gear).height(42.dp),
+                    shape = ClickableSurfaceDefaults.shape(CircleShape),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = BS.TileOff, focusedContainerColor = BS.TileOn, contentColor = BS.Text, focusedContentColor = BS.TextOnLight),
+                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
+                ) {
+                    Row(Modifier.padding(horizontal = 16.dp).height(42.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Icon(if (overview) Icons.Rounded.GridView else Icons.Rounded.SpaceDashboard, null, modifier = Modifier.size(20.dp))
+                        Text(if (overview) "Kacheln" else "Übersicht", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
                 if (onAllOff != null) {
                     // Schaltet das ganze Haus: erst beim zweiten OK
                     var sure by remember { mutableStateOf(false) }
@@ -267,8 +333,8 @@ private fun Header(comfee: ComfeeState, lights: List<de.oettlin.smarthometv.Lamp
                         if (sure) { sure = false; hint = "Alle Lichter aus"; onAllOff() } else { sure = true; hint = ASK_OFF }
                     }
                 }
-                RoundIconButton(Icons.Rounded.Edit, named("Startseite bearbeiten"), "Startseite bearbeiten", onEdit)
-                RoundIconButton(Icons.Rounded.Settings, named("Einstellungen").focusRequester(gear), "Einstellungen", onOpenSettings)
+                if (onEdit != null) RoundIconButton(Icons.Rounded.Edit, named("Startseite bearbeiten"), "Startseite bearbeiten", onEdit)
+                RoundIconButton(Icons.Rounded.Settings, (if (onSwitch == null) Modifier.focusRequester(gear) else Modifier).then(named("Einstellungen")), "Einstellungen", onOpenSettings)
             }
     }
 }
@@ -284,7 +350,20 @@ private fun HeaderPills(comfee: ComfeeState, lights: List<de.oettlin.smarthometv
     if (lights.isNotEmpty()) SummaryPill(Icons.Rounded.Lightbulb, if (lampsOn > 0) Tone.LIGHT else Tone.OFF, if (lampsOn == 0) "Alle Lichter aus" else "$lampsOn ${if (lampsOn == 1) "Licht" else "Lichter"} an")
     price?.let { SummaryPill(Icons.Rounded.Bolt, priceTone(priceLevel), it) }
     coffee.problems.firstOrNull()?.let { SummaryPill(Icons.Rounded.LocalCafe, Tone.BAD, alertName(it)) }
-    fansOn.forEach { SummaryPill(Icons.Rounded.Air, Tone.AIR, "$it an") }
+    if (fansOn.isNotEmpty()) SummaryPill(Icons.Rounded.Air, Tone.AIR, if (fansOn.size == 1) "${fansOn[0]} an" else "${fansOn.size} Lüfter an")
+}
+
+/** Reihe, die nur zeigt, was ganz hineinpasst: Anzeigen dürfen die Knöpfe daneben nie aus dem Bild schieben. */
+@Composable
+private fun FittingRow(modifier: Modifier, content: @Composable () -> Unit) {
+    androidx.compose.ui.layout.Layout(content, modifier) { m, c ->
+        val gap = 10.dp.roundToPx()
+        val p = m.map { it.measure(androidx.compose.ui.unit.Constraints()) }
+        var x = 0
+        val shown = p.takeWhile { x += it.width + gap; x - gap <= c.maxWidth }
+        val h = p.maxOfOrNull { it.height } ?: 0
+        layout(c.maxWidth, h) { var at = 0; shown.forEach { it.place(at, (h - it.height) / 2); at += it.width + gap } }
+    }
 }
 
 private const val ASK_OFF = "Nochmal OK: im ganzen Haus aus"
@@ -469,7 +548,7 @@ private fun RowScope.DeviceTiles(
     anker: de.oettlin.smarthometv.anker.AnkerState, homee: de.oettlin.smarthometv.homee.HomeeState,
     robo: de.oettlin.smarthometv.roborock.RoborockState, shelly: de.oettlin.smarthometv.shelly.ShellyState,
     meross: de.oettlin.smarthometv.meross.MerossState, sonoff: de.oettlin.smarthometv.sonoff.SonoffState,
-    bambu: de.oettlin.smarthometv.bambu.BambuState, onOpenSettings: () -> Unit,
+    bambu: de.oettlin.smarthometv.bambu.BambuState, tado: de.oettlin.smarthometv.tado.TadoState, onOpenSettings: () -> Unit,
     open: (Detail) -> Unit,
 ) {
     val kind = d.key.substringBefore(':').substringBefore('#'); val id = d.key.substringAfter(':'); val part = d.key.substringAfter('#', "")
@@ -496,6 +575,7 @@ private fun RowScope.DeviceTiles(
         "meross" -> meross.channels.firstOrNull { it.key == id }?.let { c -> MerossTile(app, c) }
         "bambu" -> bambu.printers.firstOrNull { it.serial == id }?.let { p -> BambuTile(p) { open(Detail.Bambu(p.serial)) } }
         "sonoff" -> sonoff.devices.firstOrNull { it.id == id }?.let { a -> AirGuardTile(a) }
+        "tado" -> tado.rooms.firstOrNull { "${it.id}" == id }?.let { r -> TadoTile(r) { open(Detail.Tado(r.id)) } }
         "tibber" -> TibberTiles(tibber, part, { open(Detail.Tibber) }, onOpenSettings)
         "anker" -> AnkerTiles(anker, part, { open(Detail.Anker) }, onOpenSettings)
     }

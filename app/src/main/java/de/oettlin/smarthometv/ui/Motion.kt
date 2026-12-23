@@ -83,8 +83,8 @@ fun Modifier.popIn(): Modifier = composed {
 
 /** Öffnet das Menü einer Kachel (Schlüssel aus dem Katalog). */
 val LocalTileMenu = staticCompositionLocalOf<((String) -> Unit)?> { null }
-/** Schalter, die als Licht erscheinen. */
-val LocalAsLight = androidx.compose.runtime.compositionLocalOf<Set<String>> { emptySet() }
+/** Schalter, die als Licht oder Lüfter erscheinen. */
+val LocalShowAs = androidx.compose.runtime.compositionLocalOf<Map<String, de.oettlin.smarthometv.ShowAs>> { emptyMap() }
 
 /** In den Fenstern der Geräte: führt zum Kachel-Menü (ausblenden, verschieben, Raum). */
 @Composable

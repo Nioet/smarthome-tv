@@ -5,7 +5,7 @@ data class DeviceRef(val key: String, val name: String, val defaultRoom: String)
 
 /**
  * Alle Geräte, die gerade auf der Startseite erscheinen können, in der Reihenfolge der Startseite.
- * Schlüssel: "comfee", "hue:<id>", "hc:<haId>", "tibber", "anker", "homee:<id>", "roborock:<duid>", "shelly:<host>/<channel>", "meross:<host>/<channel>", "sonoff:<deviceId>", "bambu:<Seriennummer>".
+ * Schlüssel: "comfee", "hue:<id>", "hc:<haId>", "tibber", "anker", "homee:<id>", "roborock:<duid>", "shelly:<host>/<channel>", "meross:<host>/<channel>", "sonoff:<deviceId>", "bambu:<Seriennummer>", "tado:<Raum>".
  */
 fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRef> {
     val m = app.modules.value
@@ -35,6 +35,11 @@ fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRe
     if (m.shelly) s.shelly.channels.forEach { c -> out += DeviceRef("shelly:${c.key}", c.name, "Schalter") }
     if (m.meross) s.meross.channels.forEach { c -> out += DeviceRef("meross:${c.key}", c.name, "Steckdosen") }
     if (m.sonoff) s.sonoff.devices.forEach { a -> out += DeviceRef("sonoff:${a.id}", a.name, "Luftqualität") }
+    if (m.tado) s.tado.rooms.forEach { r ->
+        // Gibt es den Raum schon (auch in anderer Schreibweise), dort einordnen
+        val room = out.map { roomFor(app, it) }.firstOrNull { it.equals(r.name.trim(), ignoreCase = true) } ?: r.name.trim().ifBlank { "Heizung" }
+        out += DeviceRef("tado:${r.id}", "Heizung", room)
+    }
     if (m.tibber) {
         out += DeviceRef("tibber", "Strompreis", "Strom")
         if (s.tibber.configured && s.tibber.liveEnabled) parts("tibber", "Strom", "live" to "Verbrauch jetzt", ("today" to "Heute").takeIf { s.tibber.consumptionToday != null })

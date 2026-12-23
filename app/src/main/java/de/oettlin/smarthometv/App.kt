@@ -55,6 +55,8 @@ class App : Application() {
         private set
     lateinit var sonoff: SonoffController
         private set
+    lateinit var tado: de.oettlin.smarthometv.tado.TadoController
+        private set
     /** Zählt hoch, wenn der Nutzer ein Gerät einem anderen Raum zuordnet (Startseite neu aufbauen). */
     val roomChanges = MutableStateFlow(0)
     /** Kacheln pro Reihe (für die Startseite beobachtbar). */
@@ -69,14 +71,14 @@ class App : Application() {
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
                        val tibber: Boolean = false, val anker: Boolean = false,
                        val homee: Boolean = false, val roborock: Boolean = false, val shelly: Boolean = false,
-                       val meross: Boolean = false, val sonoff: Boolean = false, val bambu: Boolean = false) {
-        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff || bambu
+                       val meross: Boolean = false, val sonoff: Boolean = false, val bambu: Boolean = false, val tado: Boolean = false) {
+        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff || bambu || tado
     }
     lateinit var modules: MutableStateFlow<Modules>
         private set
 
     private fun readModules() = Modules(prefs.comfeeEnabled, prefs.hueEnabled, prefs.hcEnabled, prefs.homekitEnabled,
-        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled, prefs.bambuEnabled)
+        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled, prefs.bambuEnabled, prefs.tadoEnabled)
 
     /** Nach dem Ein- oder Ausschalten einer Funktion alles neu ausrichten. */
     fun applyModules() {
@@ -92,6 +94,7 @@ class App : Application() {
         meross.applyEnabled()
         sonoff.applyEnabled()
         bambu.applyEnabled()
+        tado.applyEnabled()
         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)
         BridgeService.restart(this)
     }
@@ -115,6 +118,7 @@ class App : Application() {
         shelly = ShellyController(prefs, scope)
         meross = MerossController(prefs, scope)
         sonoff = SonoffController(prefs, scope)
+        tado = de.oettlin.smarthometv.tado.TadoController(prefs, scope)
         // Kaffeevollautomat gefunden oder gewechselt: HomeKit-Brücke mit dem richtigen Namen neu aufbauen
         homeConnect.onApplianceChanged = {
             val name = homeConnect.state.value.appliance?.name
@@ -130,6 +134,7 @@ class App : Application() {
                 homeConnect.wake()
                 hue.startPolling()
                 bambu.refreshNow()
+                tado.wake()
             }
         }, android.content.IntentFilter(android.content.Intent.ACTION_SCREEN_ON))
         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)

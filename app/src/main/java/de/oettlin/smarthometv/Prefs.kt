@@ -171,6 +171,39 @@ class Prefs(context: Context) {
     var asLight: Set<String>
         get() = (raw.getString("as_light", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
         set(v) = raw.edit().putString("as_light", v.joinToString("\n")).apply()
+    /** Schalter, die als Lüfter erscheinen. */
+    var asFan: Set<String>
+        get() = (raw.getString("as_fan", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(v) = raw.edit().putString("as_fan", v.joinToString("\n")).apply()
+    /** Geräte, die die App am Namen für Lüfter hält, die aber Schalter sein sollen. */
+    var asSwitch: Set<String>
+        get() = (raw.getString("as_switch", "") ?: "").split('\n').filter { it.isNotBlank() }.toSet()
+        set(v) = raw.edit().putString("as_switch", v.joinToString("\n")).apply()
+
+    /** Startseite: Übersicht mit Grundriss oder alle Kacheln (zuletzt benutzt). */
+    var homeOverview: Boolean
+        get() = raw.getBoolean("home_overview", true)
+        set(v) = raw.edit().putBoolean("home_overview", v).apply()
+
+    /** Eigener Grundriss für die Übersicht (JSON, siehe docs/GRUNDRISS.md); leer = Raster aus den Räumen. */
+    var floorPlan: String
+        get() = raw.getString("floor_plan", "") ?: ""
+        set(v) = raw.edit().putString("floor_plan", v).apply()
+
+    // tado° (Anmeldung per Geräte-Code; das Refresh-Token wechselt bei jeder Benutzung)
+    var tadoEnabled: Boolean
+        get() = raw.getBoolean("tado_enabled", false)
+        set(v) = raw.edit().putBoolean("tado_enabled", v).apply()
+    var tadoRefresh: String
+        get() = raw.getString("tado_refresh", "") ?: ""
+        set(v) { raw.edit().putString("tado_refresh", v).commit() }
+    var tadoHome: Long
+        get() = raw.getLong("tado_home", 0L)
+        set(v) = raw.edit().putLong("tado_home", v).apply()
+    /** tado X (hops.tado.com) statt V3. */
+    var tadoX: Boolean
+        get() = raw.getBoolean("tado_x", false)
+        set(v) = raw.edit().putBoolean("tado_x", v).apply()
 
     /** Früher galten Raum und Ausblenden für alle Kacheln von Anker, Tibber und Luftentfeuchter zusammen: einmal auf die einzelnen übertragen. */
     fun splitTiles() {

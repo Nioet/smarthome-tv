@@ -117,6 +117,11 @@ internal fun DisplayPage(app: App) {
     var roomTile by remember { mutableStateOf(prefs.roomLightTile) }
     ToggleRow("Kachel „Alle Lichter“ in jedem Raum", roomTile) { roomTile = it; prefs.roomLightTile = it }
     Note("Erscheint ab zwei Lichtern im Raum, auch mit Schaltern, die du als Licht anzeigst. OK schaltet alle zusammen, langes OK öffnet Helligkeit und Szenen.")
+    Header("Übersicht")
+    var plan by remember { mutableStateOf(prefs.floorPlan.isNotBlank()) }
+    InfoRow("Grundriss", if (plan) "Eigener Plan" else "Raster aus den Räumen")
+    if (plan) ActionRow("Grundriss entfernen") { prefs.floorPlan = ""; plan = false; app.roomChanges.value++ }
+    Note("Der Grundriss gehört zu diesem Fernseher und ist nicht Teil der App. Übertragen wird er als Datei vom Computer.")
 }
 
 @Composable

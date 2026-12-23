@@ -1,5 +1,7 @@
 package de.oettlin.smarthometv.ui
 
+import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Power
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.material.icons.rounded.Lightbulb
@@ -207,6 +209,7 @@ enum class Tone(val color: Color, val darkText: Boolean = false, val calm: Boole
     ACTIVE(Color(0xFF2468C4)),              // an, läuft
     LIGHT(Color(0xFFF4CE4B), true),         // Licht an
     AIR(Color(0xFF1C7C99)),                 // Luft, Wasser an
+    HEAT(Color(0xFFBF4F1C)),                // heizt
     COFFEE(Color(0xFF8A5A30)),              // Kaffee an
 }
 
@@ -238,7 +241,7 @@ fun AccessoryTile(
     val stale = LocalStale.current
     val failures by de.oettlin.smarthometv.SwitchFeedback.failed.collectAsState()
     val failed = showsFailure && key.isNotEmpty() && key in failures
-    val asLight = key in LocalAsLight.current
+    val show = LocalShowAs.current[key]
     val base = when {
         failed -> Tone.BAD
         warn -> Tone.BAD
@@ -247,9 +250,18 @@ fun AccessoryTile(
         on -> Tone.ACTIVE
         else -> Tone.OFF
     }
-    val t = if (asLight && base == Tone.ACTIVE) Tone.LIGHT else base
-    val shownIcon = if (asLight) Icons.Rounded.Lightbulb else icon
-    val shownEffect = if (asLight) (if (t == Tone.LIGHT) TileEffect.Light(1f) else null) else effect
+    val t = if (show == null || (base != Tone.ACTIVE && base != Tone.AIR)) base else when (show) {
+        de.oettlin.smarthometv.ShowAs.LIGHT -> Tone.LIGHT
+        de.oettlin.smarthometv.ShowAs.FAN -> Tone.AIR
+        de.oettlin.smarthometv.ShowAs.SWITCH -> Tone.ACTIVE
+    }
+    val shownIcon = when (show) {
+        null -> icon
+        de.oettlin.smarthometv.ShowAs.LIGHT -> Icons.Rounded.Lightbulb
+        de.oettlin.smarthometv.ShowAs.FAN -> Icons.Rounded.Air
+        de.oettlin.smarthometv.ShowAs.SWITCH -> Icons.Rounded.Power
+    }
+    val shownEffect = if (show != null) (if (t == Tone.LIGHT) TileEffect.Light(1f) else null) else effect
     val shape = RoundedCornerShape(BS.tileRadius)
     var focused by remember { mutableStateOf(false) }
     val id = "$key/$name"
