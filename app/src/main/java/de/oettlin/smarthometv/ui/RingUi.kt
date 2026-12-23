@@ -9,7 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,10 +85,10 @@ fun RingDialog(app: App, d: RingDevice, onDismiss: () -> Unit) {
                 Text(d.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
                 Text(listOfNotNull(if (d.online) "Online" else "Offline", d.battery?.let { "Akku $it %" }).joinToString(" · "), fontSize = 15.sp, color = BS.TextDim)
             }
-            if (!d.intercom) Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
+            if (d.camera) Box(Modifier.align(Alignment.CenterHorizontally).height(328.dp).aspectRatio(d.aspect).clip(RoundedCornerShape(16.dp)).background(Color.Black), contentAlignment = Alignment.Center) {
                 still?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
                 key(round) {
-                    val view = remember { RingVideoView(context) }
+                    val view = remember { RingVideoView(context, whole = d.intercom) }
                     // Beim Verlassen der App sofort beenden: sonst sendete die Klingel unbemerkt weiter
                     LifecycleStartEffect(round) {
                         status = "Verbinde …"; over = false
@@ -103,11 +103,12 @@ fun RingDialog(app: App, d: RingDevice, onDismiss: () -> Unit) {
                 status?.let { Text(it, fontSize = 15.sp, color = Color.White, modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 6.dp)) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (!d.intercom) {
+                if (d.camera) {
                     ChipButton(if (over) "Neu verbinden" else if (sound) "Ton aus" else "Ton an", selected = sound && !over, modifier = Modifier.focusRequester(focus)) {
                         if (over) round++ else { sound = !sound; live?.setSound(sound) }
                     }
-                } else if (mayOpen) ChipButton("Haustür öffnen …", modifier = Modifier.focusRequester(focus)) { ask = true }
+                }
+                if (mayOpen) ChipButton("Haustür öffnen …", modifier = if (d.camera) Modifier else Modifier.focusRequester(focus)) { ask = true }
                 TileMenuChip("ring:${d.id}")
             }
             if (d.intercom) Text(doorText.ifBlank { if (mayOpen) "Die App fragt vor dem Öffnen nach dem PIN." else "Haustür öffnen ist am Fernseher ausgeschaltet (Einstellungen → Ring)." }, fontSize = 13.sp, color = BS.TextDim)
@@ -148,11 +149,12 @@ internal fun RingPage(app: App) {
     InfoRow("Geräte", if (!ring.loaded) (if (ring.error != null) "Keine Verbindung" else "Lade …") else ring.devices.joinToString { it.name }.ifBlank { if (place == null) "Erst Standort wählen" else "Keine gefunden" })
     InfoRow("Klingeln auf diesem Fernseher", when (ring.push) { true -> "Bereit"; false -> "Nicht möglich"; null -> "Lade …" })
     if (ring.devices.any { it.intercom }) {
-        if (PinLock.isSet(prefs)) ToggleRow("Haustür öffnen erlauben", prefs.ringOpen) { prefs.ringOpen = it }
-        else InfoRow("Haustür öffnen", "Braucht einen PIN")
+        var pin by remember { mutableStateOf(PinLock.isSet(prefs)) }
+        if (pin) ToggleRow("Haustür öffnen erlauben", prefs.ringOpen) { prefs.ringOpen = it }
+        else SetPinRow(app) { pin = true }
     }
     if (ring.error != null) { ActionRow("Erneut versuchen") { app.ring.retry() }; Note(ring.error, warn = true) }
-    ActionRow("Klingeln ausprobieren") { de.oettlin.smarthometv.ring.RingOverlay.show(app, ring.devices.firstOrNull() ?: RingDevice(1, "Haustür", "doorbell", "", null, true), null, demo = ring.devices.isEmpty(), force = true) }
+    ActionRow("Klingeln ausprobieren") { de.oettlin.smarthometv.ring.RingOverlay.show(app, ring.devices.firstOrNull { it.camera } ?: ring.devices.firstOrNull() ?: RingDevice(1, "Haustür", "doorbell", "", null, true), null, demo = ring.devices.isEmpty(), force = true) }
     ActionRow("Abmelden") { app.ring.logout() }
     Note("Nur die Tür des gewählten Standorts klingelt hier. Im Kino-Modus und in der Ruhezeit (Einblendungen) bleibt die Meldung aus.")
 }

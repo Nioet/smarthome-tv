@@ -118,8 +118,8 @@ internal fun NukiPage(app: App) {
     EditRow("API-Token", prefs.nukiToken, secret = true) { prefs.nukiToken = it; app.applyModules() }
     InfoRow("Status", when { prefs.nukiToken.isBlank() -> "Token fehlt"; nuki.loaded -> if (nuki.locks.size == 1) "1 Schloss" else "${nuki.locks.size} Schlösser"; else -> nuki.error ?: "Lade …" })
     Note("Token unter web.nuki.io → API erstellen. Zum Ansehen genügt das Recht „Geräte anzeigen“, zum Verriegeln braucht er auch das Recht zum Schalten. Das Schloss muss mit Nuki Web verbunden sein (eingebautes WLAN oder Nuki Bridge).")
-    val pin = PinLock.isSet(prefs)
+    var pin by remember { mutableStateOf(PinLock.isSet(prefs)) }
     if (pin) ToggleRow("Aufschließen am Fernseher erlauben", prefs.nukiUnlock) { prefs.nukiUnlock = it }
-    else InfoRow("Aufschließen am Fernseher", "Braucht einen PIN")
-    Note(if (pin) "Vor jedem Aufschließen fragt die App nach dem PIN. Verriegeln geht ohne." else "Setze zuerst unter Sicherheit einen PIN. Verriegeln geht ohne.")
+    else SetPinRow(app) { pin = true }
+    Note(if (pin) "Vor jedem Aufschließen fragt die App nach dem PIN. Verriegeln geht ohne." else "Verriegeln geht ohne PIN.")
 }

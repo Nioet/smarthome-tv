@@ -28,13 +28,13 @@ object RingOverlay {
         close()
         val mine = ++turn
         Island.showDoor("Es klingelt: ${d.name}", SHOW_MS)
-        if (!d.intercom) {
+        if (d.camera) {
             fun dp(v: Int) = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v.toFloat(), app.resources.displayMetrics).toInt()
             val w = dp(Island.cardWidthDp(app))
-            val h = w * 9 / 16
+            val h = (w / d.aspect).toInt()
             val root = FrameLayout(app).apply { setBackgroundColor(Color.BLACK) }
             val still = ImageView(app).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
-            val video = RingVideoView(app)
+            val video = RingVideoView(app, whole = d.intercom)
             val label = TextView(app).apply { setTextColor(Color.WHITE); textSize = 12f; setPadding(dp(8), dp(3), dp(8), dp(3)); setBackgroundColor(Color.argb(140, 0, 0, 0)); text = "Verbinde …" }
             root.addView(still, FrameLayout.LayoutParams(w, h)); root.addView(video, FrameLayout.LayoutParams(w, h))
             root.addView(label, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.START))

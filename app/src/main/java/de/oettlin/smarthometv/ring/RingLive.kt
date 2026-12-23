@@ -49,8 +49,8 @@ internal object RingRtc {
     }
 }
 
-/** Bildfläche fürs Livebild. TextureView, weil Philips eine SurfaceView über anderen Apps nicht anzeigt. */
-class RingVideoView(context: Context) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
+/** Bildfläche fürs Livebild; [whole] zeigt das ganze Bild auf der Fläche, sonst wird passend zugeschnitten. TextureView, weil Philips eine SurfaceView über anderen Apps nicht anzeigt. */
+class RingVideoView(context: Context, private val whole: Boolean = false) : TextureView(context), TextureView.SurfaceTextureListener, VideoSink {
     private val renderer = EglRenderer("ring")
     private var open = false
     @Volatile var onFirstFrame: (() -> Unit)? = null
@@ -70,9 +70,9 @@ class RingVideoView(context: Context) : TextureView(context), TextureView.Surfac
         super.onDetachedFromWindow()
     }
 
-    override fun onFrame(f: VideoFrame) { onFirstFrame?.let { onFirstFrame = null; it() }; renderer.onFrame(f) }
-    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { renderer.setLayoutAspectRatio(w / h.toFloat()); if (open) renderer.createEglSurface(s) }
-    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { renderer.setLayoutAspectRatio(w / h.toFloat()) }
+    override fun onFrame(f: VideoFrame) { onFirstFrame?.let { Log.i("RingLive", "Erstes Bild ${f.rotatedWidth}×${f.rotatedHeight}"); onFirstFrame = null; it() }; renderer.onFrame(f) }
+    override fun onSurfaceTextureAvailable(s: SurfaceTexture, w: Int, h: Int) { renderer.setLayoutAspectRatio(if (whole) 0f else w / h.toFloat()); if (open) renderer.createEglSurface(s) }
+    override fun onSurfaceTextureSizeChanged(s: SurfaceTexture, w: Int, h: Int) { renderer.setLayoutAspectRatio(if (whole) 0f else w / h.toFloat()) }
     override fun onSurfaceTextureDestroyed(s: SurfaceTexture): Boolean {
         val done = java.util.concurrent.CountDownLatch(1)
         renderer.releaseEglSurface { done.countDown() }

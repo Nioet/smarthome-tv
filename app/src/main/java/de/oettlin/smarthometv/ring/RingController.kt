@@ -35,8 +35,12 @@ data class RingDevice(
     val id: Long, val name: String, val kind: String, val location: String,
     val battery: Int?, val online: Boolean, val ringEdge: Boolean = false,
 ) : java.io.Serializable {
-    /** Hat kein Kamerabild, kann dafür die Haustür öffnen. */
+    /** Gegensprechanlage: kann die Haustür öffnen. */
     val intercom get() = kind.startsWith("intercom_handset")
+    /** Nur die Gegensprechanlage ohne Video (intercom_handset_audio) hat kein Bild. */
+    val camera get() = kind != "intercom_handset_audio"
+    /** Gegensprechanlagen liefern das Fernsehformat 720×576, gezeigt als 4:3. */
+    val aspect get() = if (intercom) 4 / 3f else 16 / 9f
 }
 
 data class RingPlace(val id: String, val name: String) : java.io.Serializable

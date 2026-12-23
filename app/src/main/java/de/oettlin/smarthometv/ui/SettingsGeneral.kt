@@ -271,3 +271,17 @@ internal fun AboutPage(app: App) {
     EditRow("GitHub-Token (privates Repo)", prefs.githubToken, secret = true) { prefs.githubToken = it }
     Note("Updates kommen aus den Releases von github.com/Nioet/smarthome-tv. Solange das Repo privat ist, braucht die Suche einen Token mit Leserecht (fine-grained, nur „Contents: Read“).")
 }
+
+/** Zeile zum Festlegen des PINs, dort, wo eine Funktion ihn verlangt. Derselbe PIN schützt auch die Einstellungen. */
+@Composable
+internal fun SetPinRow(app: App, onSet: () -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    var first by remember { mutableStateOf("") }
+    ActionRow("PIN festlegen") { first = ""; open = true }
+    Note("Zum Öffnen am Fernseher braucht es einen PIN. Derselbe PIN schützt dann auch die Einstellungen.")
+    if (open) PinDialog(if (first.isEmpty()) "Neuer PIN" else "PIN wiederholen", "${PinLock.NEW_LEN} Ziffern", { open = false }, autoLen = PinLock.NEW_LEN) { pin ->
+        if (first.isEmpty()) { first = pin; null }
+        else if (pin == first) { PinLock.set(app.prefs, pin); open = false; onSet(); null }
+        else { first = ""; "Die PINs sind verschieden, noch einmal von vorn" }
+    }
+}
