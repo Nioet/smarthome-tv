@@ -19,12 +19,15 @@ class PipToggle : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) = run(context, intent)
 
     companion object {
+        private var lastToast: Toast? = null
         const val ACTION = "de.oettlin.smarthometv.action.TOGGLE_PIP"
 
         fun run(context: Context, intent: Intent) {
         val app = App.instance
         val on = PrinterOverlay.toggle(app, if (intent.hasExtra("on")) intent.getBooleanExtra("on", true) else null)
-        Toast.makeText(context, if (on) "Einblendungen an" else "Kino-Modus: Einblendungen aus", Toast.LENGTH_SHORT).show()
+        // Den vorigen Hinweis ablösen, damit beim schnellen Umschalten der aktuelle Stand dasteht
+        lastToast?.cancel()
+        lastToast = Toast.makeText(context, if (on) "Einblendungen an" else "Kino-Modus: Einblendungen aus", Toast.LENGTH_SHORT).also { it.show() }
         if (on && app.prefs.bambuEnabled && app.bambu.state.value.printers.isNotEmpty() && app.bambu.state.value.printers.none { it.active }) PrinterOverlay.preview(app)
     }
     }

@@ -76,6 +76,7 @@ object PrinterOverlay {
         val p = app.prefs
         val turnOn = on ?: !p.islandOn
         p.islandOn = turnOn
+        if (!turnOn) stopPreview()
         if (turnOn && p.bambuPip == "off") p.bambuPip = p.bambuPipLast
         apply(app)
         de.oettlin.smarthometv.overlay.Island.apply(app)
@@ -87,8 +88,12 @@ object PrinterOverlay {
         "print" -> "Während des Drucks"; "interval" -> "Alle ${app.prefs.bambuPipEvery} Minuten kurz"; else -> "Nur Mitteilungen"
     }
 
+    /** Räumt die laufende Vorschau auf (Licht wieder aus); null, wenn keine läuft. Nur auf dem Hauptthread. */
+    private var endPreview: Runnable? = null
+
     /** Zum Ausprobieren aus den Einstellungen: 20 s zeigen (auch wenn die App vorne ist). */
     fun preview(app: App) {
+        stopPreview()
         forceUntil = System.currentTimeMillis() + SHORT_MS
         de.oettlin.smarthometv.overlay.Island.forceUntil = forceUntil
         // Wie die Detailansicht: für die Vorschau das Kammerlicht einschalten (ohne Licht kein Bild) und danach wieder aus
@@ -96,11 +101,21 @@ object PrinterOverlay {
         val turnedOn = p != null && p.light == false && p.ip != null && app.prefs.bambuPipCamera
         if (turnedOn) app.bambu.setLight(p!!, true)
         tick(app)
-        main.postDelayed({
+        val end = Runnable {
+            endPreview = null
             tick(app)
             // Unabhängig vom gemeldeten Zustand ausschalten: im Leerlauf meldet der Drucker das Licht nur selten
             if (turnedOn) app.bambu.state.value.printers.firstOrNull { it.serial == p!!.serial }?.let { app.bambu.setLight(it, false) }
-        }, SHORT_MS + 500)
+        }
+        endPreview = end
+        main.postDelayed(end, SHORT_MS + 500)
+    }
+
+    /** Vorschau sofort beenden, sonst hielte sie das Bild trotz Kino-Modus noch bis zu 20 s fest. */
+    private fun stopPreview() {
+        forceUntil = 0; until = 0
+        de.oettlin.smarthometv.overlay.Island.forceUntil = 0
+        endPreview?.let { main.removeCallbacks(it); it.run() }
     }
 
     private fun tick(app: App) {
