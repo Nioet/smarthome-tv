@@ -40,10 +40,10 @@ fun deviceCatalog(app: App, s: HomeSnapshot = app.liveSnapshot()): List<DeviceRe
         val room = out.map { roomFor(app, it) }.firstOrNull { it.equals(r.name.trim(), ignoreCase = true) } ?: r.name.trim().ifBlank { "Heizung" }
         out += DeviceRef("tado:${r.id}", "Heizung", room)
     }
-    if (m.nuki) s.nuki.locks.forEach { l ->
-        val room = out.map { roomFor(app, it) }.firstOrNull { r -> listOf("eingang", "diele").any { it in r.lowercase() } } ?: "Türen"
-        out += DeviceRef("nuki:${l.id}", l.name, room)
-    }
+    // Türen gehören in den Eingang, wenn es so einen Raum gibt
+    fun doorRoom() = out.map { roomFor(app, it) }.firstOrNull { r -> listOf("eingang", "diele").any { it in r.lowercase() } } ?: "Türen"
+    if (m.nuki) s.nuki.locks.forEach { l -> out += DeviceRef("nuki:${l.id}", l.name, doorRoom()) }
+    if (m.ring) s.ring.devices.forEach { r -> out += DeviceRef("ring:${r.id}", r.name, doorRoom()) }
     if (m.tibber) {
         out += DeviceRef("tibber", "Strompreis", "Strom")
         if (s.tibber.configured && s.tibber.liveEnabled) parts("tibber", "Strom", "live" to "Verbrauch jetzt", ("today" to "Heute").takeIf { s.tibber.consumptionToday != null })

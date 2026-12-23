@@ -57,6 +57,8 @@ class App : Application() {
         private set
     lateinit var nuki: de.oettlin.smarthometv.nuki.NukiController
         private set
+    lateinit var ring: de.oettlin.smarthometv.ring.RingController
+        private set
     lateinit var tado: de.oettlin.smarthometv.tado.TadoController
         private set
     /** Zählt hoch, wenn der Nutzer ein Gerät einem anderen Raum zuordnet (Startseite neu aufbauen). */
@@ -73,14 +75,14 @@ class App : Application() {
     data class Modules(val comfee: Boolean, val hue: Boolean, val homeConnect: Boolean, val homekit: Boolean,
                        val tibber: Boolean = false, val anker: Boolean = false,
                        val homee: Boolean = false, val roborock: Boolean = false, val shelly: Boolean = false,
-                       val meross: Boolean = false, val sonoff: Boolean = false, val bambu: Boolean = false, val tado: Boolean = false, val nuki: Boolean = false) {
-        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff || bambu || tado || nuki
+                       val meross: Boolean = false, val sonoff: Boolean = false, val bambu: Boolean = false, val tado: Boolean = false, val nuki: Boolean = false, val ring: Boolean = false) {
+        val any get() = comfee || hue || homeConnect || tibber || anker || homee || roborock || shelly || meross || sonoff || bambu || tado || nuki || ring
     }
     lateinit var modules: MutableStateFlow<Modules>
         private set
 
     private fun readModules() = Modules(prefs.comfeeEnabled, prefs.hueEnabled, prefs.hcEnabled, prefs.homekitEnabled,
-        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled, prefs.bambuEnabled, prefs.tadoEnabled, prefs.nukiEnabled)
+        prefs.tibberEnabled, prefs.ankerEnabled, prefs.homeeEnabled, prefs.roborockEnabled, prefs.shellyEnabled, prefs.merossEnabled, prefs.sonoffEnabled, prefs.bambuEnabled, prefs.tadoEnabled, prefs.nukiEnabled, prefs.ringEnabled)
 
     /** Nach dem Ein- oder Ausschalten einer Funktion alles neu ausrichten. */
     fun applyModules() {
@@ -98,6 +100,7 @@ class App : Application() {
         bambu.applyEnabled()
         tado.applyEnabled()
         nuki.applyEnabled()
+        ring.applyEnabled()
         de.oettlin.smarthometv.bambu.PrinterOverlay.apply(this)
         BridgeService.restart(this)
     }
@@ -118,6 +121,8 @@ class App : Application() {
         homee = HomeeController(prefs, scope)
         roborock = RoborockController(prefs, scope)
         bambu = BambuController(prefs, scope)
+        ring = de.oettlin.smarthometv.ring.RingController(this, prefs, scope)
+        ring.applyEnabled()
         nuki = de.oettlin.smarthometv.nuki.NukiController(prefs, scope)
         shelly = ShellyController(prefs, scope)
         meross = MerossController(prefs, scope)

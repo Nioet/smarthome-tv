@@ -1,0 +1,60 @@
+package de.oettlin.smarthometv.ring
+
+import android.content.Context
+import android.util.Log
+import com.google.android.gms.tasks.Tasks
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
+import com.google.firebase.messaging.FirebaseMessaging
+import com.google.firebase.messaging.FirebaseMessagingService
+import com.google.firebase.messaging.RemoteMessage
+import de.oettlin.smarthometv.App
+import java.util.concurrent.TimeUnit
+
+/**
+ * Klingeln kommt bei Ring nur als Push-Nachricht. Die Kennungen sind die öffentlichen der Ring-App (wie in ring-client-api);
+ * der Fernseher meldet sich damit bei Google an und nennt Ring seine Adresse. Erst wenn Ring eingeschaltet ist.
+ */
+object RingPush {
+    private fun messaging(context: Context): FirebaseMessaging {
+        if (FirebaseApp.getApps(context).isEmpty()) FirebaseApp.initializeApp(context, FirebaseOptions.Builder()
+            .setApiKey("AIzaSyCv-hdFBmmdBBJadNy-TFwB-xN_H5m3Bk8").setProjectId("ring-17770")
+            .setGcmSenderId("876313859327").setApplicationId("1:876313859327:android:e10ec6ddb3c81f39").build())
+        return FirebaseMessaging.getInstance()
+    }
+
+    /** Adresse dieses Fernsehers für Push-Nachrichten. Blockiert, wirft bei Fehlern (z. B. ohne Google-Dienste). */
+    fun token(context: Context): String = Tasks.await(messaging(context).token, 45, TimeUnit.SECONDS)
+
+    fun forget(context: Context) { runCatching { if (FirebaseApp.getApps(context).isNotEmpty()) Tasks.await(messaging(context).deleteToken(), 20, TimeUnit.SECONDS) } }
+}
+
+class RingPushService : FirebaseMessagingService() {
+    override fun onNewToken(token: String) { App.instance.ring.pushChanged() }
+    override fun onMessageReceived(m: RemoteMessage) { App.instance.ring.onPush(m.data, m.sentTime) }
+}
+
+/**
+ * Selbsttest, nur per adb (geschützt mit android.permission.DUMP), ohne Ring-Konto:
+ *   adb shell am broadcast -n de.oettlin.smarthometv/.ring.RingCheck [--es test ding|intercom]
+ * Prüft Push-Adresse und WebRTC; mit „test“ erscheint die Klingelmeldung ohne Bild. Die Adresse selbst wird nie ausgegeben.
+ */
+class RingCheck : android.content.BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: android.content.Intent) {
+        val test = intent.getStringExtra("test")
+        if (test != null) { RingOverlay.show(App.instance, RingDevice(1, "Haustür", if (test == "intercom") "intercom_handset_audio" else "doorbell", "", null, true), null, demo = true, force = true); return }
+        val p = goAsync()
+        Thread {
+            Log.i("Ring", "Push-Test: " + runCatching { RingPush.token(context.applicationContext) }.fold({ "ok, ${it.length} Zeichen" }, { "Fehler ${it.cause ?: it}" }))
+            runCatching {
+                val pc = RingLive.peer(RingLive.Peer()) ?: error("keine Verbindung")
+                val done = java.util.concurrent.CountDownLatch(1); var sdp = ""
+                RingLive.offer(pc) { sdp = it; done.countDown() }
+                done.await(5, TimeUnit.SECONDS)
+                Log.i("Ring", "WebRTC-Test: Angebot ${sdp.length} Zeichen, H264 ${"H264/90000" in sdp}, nur Empfang ${"a=recvonly" in sdp && "a=sendrecv" !in sdp}")
+                pc.dispose()
+            }.onFailure { Log.w("Ring", "WebRTC-Test", it) }
+            p.finish()
+        }.start()
+    }
+}

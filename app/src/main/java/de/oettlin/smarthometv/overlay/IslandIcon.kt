@@ -40,6 +40,10 @@ class IslandIcon(private val kind: String, color: Int) : Drawable() {
                 c.drawRect(RectF(10f, 8f, 14f, 11.5f), fill)
                 c.drawLine(7f, 17f, 17f, 17f, stroke)
             }
+            "bell" -> { // Glocke
+                val p = Path(); p.moveTo(5f, 17f); p.lineTo(19f, 17f); p.cubicTo(17f, 15f, 17f, 13f, 17f, 10.5f); p.cubicTo(17f, 3f, 7f, 3f, 7f, 10.5f); p.cubicTo(7f, 13f, 7f, 15f, 5f, 17f); p.close()
+                c.drawPath(p, stroke); c.drawArc(RectF(10f, 17.5f, 14f, 21.5f), 0f, 180f, false, stroke)
+            }
             "bolt" -> { val p = Path(); p.moveTo(13f, 2.5f); p.lineTo(5.5f, 13.5f); p.lineTo(11.5f, 13.5f); p.lineTo(10.5f, 21.5f); p.lineTo(18.5f, 10f); p.lineTo(12.5f, 10f); p.close(); c.drawPath(p, stroke) }
             "sun" -> {
                 c.drawCircle(12f, 12f, 4f, stroke)

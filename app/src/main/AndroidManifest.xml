@@ -91,5 +91,11 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- Push-Nachrichten von Ring (Klingeln); meldet sich erst an, wenn Ring eingeschaltet ist -->
+        <meta-data android:name="firebase_messaging_auto_init_enabled" android:value="false" />
+        <service android:name=".ring.RingPushService" android:exported="false">
+            <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+        </service>
+        <receiver android:name=".ring.RingCheck" android:exported="true" android:permission="android.permission.DUMP" />
 </application>
 </manifest>

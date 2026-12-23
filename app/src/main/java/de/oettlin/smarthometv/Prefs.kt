@@ -202,6 +202,25 @@ class Prefs(context: Context) {
         get() = raw.getBoolean("nuki_unlock", false)
         set(v) = raw.edit().putBoolean("nuki_unlock", v).apply()
 
+    // Ring (inoffizielle Schnittstelle der App; das Passwort wird nie gespeichert)
+    var ringEnabled: Boolean
+        get() = raw.getBoolean("ring_enabled", false)
+        set(v) = raw.edit().putBoolean("ring_enabled", v).apply()
+    var ringRefresh: String
+        get() = raw.getString("ring_refresh", "") ?: ""
+        set(v) { raw.edit().putString("ring_refresh", v).commit() }
+    var ringHardware: String
+        get() = raw.getString("ring_hardware", "") ?: ""
+        set(v) = raw.edit().putString("ring_hardware", v).apply()
+    /** Standort, dessen Tür auf diesem Fernseher klingelt. */
+    var ringPlace: String
+        get() = raw.getString("ring_place", "") ?: ""
+        set(v) = raw.edit().putString("ring_place", v).apply()
+    /** Haustür über die Gegensprechanlage öffnen erlaubt; wirkt nur mit gesetztem PIN. */
+    var ringOpen: Boolean
+        get() = raw.getBoolean("ring_open", false)
+        set(v) = raw.edit().putBoolean("ring_open", v).apply()
+
     // tado° (Anmeldung per Geräte-Code; das Refresh-Token wechselt bei jeder Benutzung)
     var tadoEnabled: Boolean
         get() = raw.getBoolean("tado_enabled", false)

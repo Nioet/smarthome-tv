@@ -25,6 +25,7 @@ import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeviceThermostat
+import androidx.compose.material.icons.rounded.Doorbell
 import androidx.compose.material.icons.rounded.Lightbulb
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
@@ -131,13 +132,8 @@ fun Overview(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent
                             StatusCard(Icons.Rounded.Print, when { p == null -> Tone.OFF; p.printing -> Tone.ACTIVE; p.finished -> Tone.DONE; else -> Tone.OFF }, "3D-Druck", p?.let { bambuStatus(it) } ?: "Lade …", Modifier.weight(1f),
                                 progress = p?.takeIf { it.printing }?.percent) { p?.let { open(OverviewTarget.Printer(it.serial)) } }
                         }
-                        if (modules.nuki) {
-                            val locks = s.nuki.locks
-                            val tone = when { locks.isEmpty() -> Tone.OFF; locks.all { nukiTone(it) == Tone.GOOD || it.opener } -> Tone.GOOD; else -> locks.map { nukiTone(it) }.let { t -> listOf(Tone.BAD, Tone.WARN, Tone.ACTIVE).firstOrNull { it in t } ?: Tone.OFF } }
-                            StatusCard(if (tone == Tone.GOOD) Icons.Rounded.Lock else Icons.Rounded.LockOpen, tone, "Türen",
-                                when { locks.isNotEmpty() -> nukiSummary(locks); !s.nuki.configured -> "Token fehlt"; s.nuki.loaded -> "Kein Schloss"; else -> s.nuki.error ?: "Lade …" }, Modifier.weight(1f)) {
-                                open(if (locks.isEmpty()) OverviewTarget.Settings else OverviewTarget.Tiles("Türen", locks.map { "nuki:${it.id}" }))
-                            }
+                        if (modules.nuki || modules.ring) DoorCard(s, modules.nuki, modules.ring, Modifier.weight(1f)) { keys ->
+                            open(if (keys.isEmpty()) OverviewTarget.Settings else OverviewTarget.Tiles("Türen", keys))
                         }
                         val fans = remember(s, rooms) { de.oettlin.smarthometv.fans(app, s) }
                         val on = fans.filter { it.on && it.reachable }
@@ -266,6 +262,34 @@ private fun StatusCard(icon: ImageVector, tone: Tone, title: String, status: Str
         if (progress != null) Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f))) {
             Box(Modifier.fillMaxWidth(progress.coerceIn(0, 100) / 100f).height(4.dp).background(Color.White))
         }
+    }
+}
+
+/** Schlösser und Klingel zusammen: Klingeln geht vor, dann das Schloss, sonst der Zustand der Klingel. */
+@Composable
+private fun DoorCard(s: HomeSnapshot, nuki: Boolean, ring: Boolean, modifier: Modifier, onClick: (List<String>) -> Unit) {
+    val locks = if (nuki) s.nuki.locks else emptyList()
+    val bells = if (ring) s.ring.devices else emptyList()
+    val ringing = bells.firstOrNull { ringsNow(s.ring.dings[it.id]) }
+    val tone = when {
+        ringing != null -> Tone.ACTIVE
+        locks.isEmpty() -> Tone.OFF
+        locks.all { nukiTone(it) == Tone.GOOD || it.opener } -> Tone.GOOD
+        else -> locks.map { nukiTone(it) }.let { t -> listOf(Tone.BAD, Tone.WARN, Tone.ACTIVE).firstOrNull { it in t } ?: Tone.OFF }
+    }
+    val text = when {
+        ringing != null -> "Es klingelt"
+        locks.isNotEmpty() -> nukiSummary(locks)
+        nuki && !s.nuki.configured -> "Nuki: Token fehlt"
+        nuki && !s.nuki.loaded -> s.nuki.error ?: "Lade …"
+        bells.isNotEmpty() -> if (bells.size == 1) ringStatus(bells[0], null) else "${bells.size} Geräte"
+        ring && !s.ring.loggedIn -> "Ring: anmelden"
+        ring && s.ring.loaded && s.ring.places.size > 1 -> "Standort wählen"
+        ring && !s.ring.loaded -> s.ring.error ?: "Lade …"
+        else -> "Keine Geräte"
+    }
+    StatusCard(if (ringing != null || locks.isEmpty()) Icons.Rounded.Doorbell else if (tone == Tone.GOOD) Icons.Rounded.Lock else Icons.Rounded.LockOpen, tone, "Türen", text, modifier) {
+        onClick(locks.map { "nuki:${it.id}" } + bells.map { "ring:${it.id}" })
     }
 }
 

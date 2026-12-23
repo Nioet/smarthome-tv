@@ -51,9 +51,10 @@ object Island {
         const val BATTERY_BAR = "batt_bar"
         const val BATTERY = "batt"
         const val ALERTS = "alerts"
-        val ALL = listOf(BAMBU, APPLIANCE_BAR, APPLIANCE, COFFEE, PRICE, SOLAR, BATTERY_BAR, BATTERY, ALERTS)
+        const val DOOR = "door"
+        val ALL = listOf(DOOR, BAMBU, APPLIANCE_BAR, APPLIANCE, COFFEE, PRICE, SOLAR, BATTERY_BAR, BATTERY, ALERTS)
         fun title(k: String) = when (k) {
-            BAMBU -> "3D-Drucker"; APPLIANCE_BAR -> "Balken: Spül- und Waschmaschine"; APPLIANCE -> "Spül- und Waschmaschine fertig"
+            DOOR -> "Türklingel (Ring)"; BAMBU -> "3D-Drucker"; APPLIANCE_BAR -> "Balken: Spül- und Waschmaschine"; APPLIANCE -> "Spül- und Waschmaschine fertig"
             COFFEE -> "Kaffeemaschine"; PRICE -> "Strom gerade günstig (Tibber)"; SOLAR -> "Solar-Überschuss"
             BATTERY_BAR -> "Balken: Hausakku bei hoher Last"; BATTERY -> "Hausakku voll / fast leer"; ALERTS -> "Störungen (offline, Wassertank …)"
             else -> k
@@ -67,6 +68,9 @@ object Island {
     private var barBox: LinearLayout? = null
     private var toastBox: LinearLayout? = null
     private var card: View? = null
+    /** Türklingel: hat Vorrang vor dem Bild des Druckers. */
+    private var doorCard: View? = null
+    private var doorUntil = 0L
     private val bars = LinkedHashMap<String, Bar>()
     private val toasts = ArrayList<Triple<String, String, Long>>()   // Symbol, Text, bis wann
     private var job: Job? = null
@@ -105,6 +109,17 @@ object Island {
     /** Vom Bild-in-Bild: Karte setzen oder entfernen (null). */
     fun setCard(v: View?) = main.post { card = v; render() }
 
+    /** Klingeln zeigen? Kino-Modus, abgeschaltete Art und Ruhezeit gelten auch hier. */
+    fun doorAllowed(app: App) = kindOn(app, Kind.DOOR) && !quietNow(app)
+
+    /** Klingeln: auch zeigen, wenn Smarthome TV selbst vorne ist. */
+    fun showDoor(text: String, ms: Long) = main.post {
+        doorUntil = System.currentTimeMillis() + ms
+        bars["ring"] = Bar("ring", "bell", text, null); render()
+        main.postDelayed({ if (System.currentTimeMillis() >= doorUntil) { bars.remove("ring"); render() } }, ms + 50)
+    }
+    fun setDoorCard(v: View?) = main.post { doorCard = v; if (v == null) { doorUntil = 0; bars.remove("ring") }; render() }
+
     fun cardWidthDp(app: App) = 352 * app.prefs.bambuPipSize.coerceIn(30, 150) / 100
 
     // ------------------------------------------------------------------ Beobachten
@@ -118,7 +133,7 @@ object Island {
                 runCatching { w.tick() }.onFailure { Log.w(TAG, "Prüfen", it) }
                 val b = w.bars
                 // Beispiele (test/demo) bleiben, bis sie selbst ablaufen
-                main.post { bars.keys.retainAll { it.startsWith("test") || it.startsWith("demo") }; b.forEach { bars[it.key] = it }; render() }
+                main.post { bars.keys.retainAll { it.startsWith("test") || it.startsWith("demo") || it == "ring" }; b.forEach { bars[it.key] = it }; render() }
                 delay(3_000)
             }
         }
@@ -276,9 +291,10 @@ object Island {
         val app = App.instance
         val now = System.currentTimeMillis()
         toasts.removeAll { it.third < now }
-        val allowed = Settings.canDrawOverlays(app) && (now < forceUntil || (enabled(app) && !appInFront))
+        val allowed = Settings.canDrawOverlays(app) && (now < forceUntil || now < doorUntil || (enabled(app) && !appInFront))
         val corner = app.prefs.bambuPipCorner.coerceIn(0, 5)
-        val any = card != null || bars.isNotEmpty() || toasts.isNotEmpty()
+        val top = doorCard ?: card
+        val any = top != null || bars.isNotEmpty() || toasts.isNotEmpty()
         if (!allowed || !any) { leave(); return }   // Inhalt bleibt stehen, während die Kachel hinausgleitet
         val width = cardWidthDp(app)
         if (window != null && (shownCorner != corner || shownWidth != width)) removeWindow()
@@ -287,7 +303,7 @@ object Island {
         val bottom = corner == 2 || corner == 3
         // Beim Erscheinen steht der Inhalt schon in voller Größe, danach klappen einzelne Teile auf und zu
         val slot = cardSlot!!
-        val c = card
+        val c = top
         if (c == null) { if (slot.childCount > 0 && slot.tag != CLOSING) { slot.tag = CLOSING; collapse(slot) { slot.removeAllViews(); slot.tag = null } } }
         else if (c.parent !== slot) {
             (c.parent as? ViewGroup)?.removeView(c)

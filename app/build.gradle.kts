@@ -23,6 +23,8 @@ android {
         targetSdk = 35
         versionCode = 13
         versionName = "0.8.0"
+        // Fernseher haben ARM-Prozessoren; die WebRTC-Bibliothek käme sonst vierfach mit
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
 
     signingConfigs {
@@ -95,6 +97,10 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-rtsp:1.5.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("dev.mobile:dadb:1.2.10")
+    // Klingeln von Ring kommt nur als Push-Nachricht
+    implementation("com.google.firebase:firebase-messaging:24.1.0")
+    // Livebild von Ring
+    implementation("io.github.webrtc-sdk:android:137.7151.05")
 
     // HomeKit Accessory Protocol (Brücke für Apple Home).
     // Falls Gradle die Version nicht findet: neueste 2.0.x von Maven Central nehmen.

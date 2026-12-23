@@ -48,7 +48,7 @@ object Backup {
         for ((k, v) in App.instance.prefs.raw.all) {
             if (k == PinLock.KEY || k == PinLock.LEN_KEY) continue // the PIN never leaves the device
             // gilt nur einmal: auf einem zweiten Fernseher meldete es beide ab
-            if (k == "tado_refresh") continue
+            if (k == "tado_refresh" || k == "ring_refresh" || k == "ring_hardware") continue
             val item = JSONObject()
             when (v) {
                 is Boolean -> item.put("b", v)
