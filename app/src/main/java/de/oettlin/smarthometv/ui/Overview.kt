@@ -22,12 +22,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Air
+import androidx.compose.material.icons.rounded.Blinds
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CleaningServices
 import androidx.compose.material.icons.rounded.DeviceThermostat
 import androidx.compose.material.icons.rounded.Doorbell
 import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Print
@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -78,7 +79,7 @@ sealed interface OverviewTarget {
 }
 
 /** Ein Raum des Grundrisses mit allem, was die App dort kennt. */
-class PlanContent(val room: PlanRoom, val devices: List<DeviceRef>, val lamps: List<Lamp>, val climate: List<Climate>, val fanOn: Boolean, val heating: Boolean) {
+class PlanContent(val room: PlanRoom, val devices: List<DeviceRef>, val lamps: List<Lamp>, val climate: List<Climate>, val fanOn: Boolean, val heating: Boolean, val covers: List<de.oettlin.smarthometv.Cover>) {
     val lampsOn = lamps.count { it.on && it.reachable }
     val temperature = climate.mapNotNull { it.temperature }.ifEmpty { null }?.average()
     val humidity = climate.mapNotNull { it.humidity }.ifEmpty { null }?.average()
@@ -100,10 +101,17 @@ fun planContents(app: App, s: HomeSnapshot, all: List<HomeRoom>, plan: FloorPlan
     val climate = de.oettlin.smarthometv.climates(app, s).associateBy { it.key }
     val fans = de.oettlin.smarthometv.fans(app, s).filter { it.on && it.reachable }.map { it.key }.toSet()
     val warm = s.tado.rooms.filter { it.heating > 0 }.map { "tado:${it.id}" }.toSet()
+    val covers = de.oettlin.smarthometv.covers(app, s).associateBy { it.key }
     return plan.rooms.map { p ->
         val d = by[p].orEmpty()
-        PlanContent(p, d, d.mapNotNull { de.oettlin.smarthometv.lampOf(app, s, it) }, d.mapNotNull { climate[it.key] }, d.any { it.key in fans }, d.any { it.key in warm })
+        PlanContent(p, d, d.mapNotNull { de.oettlin.smarthometv.lampOf(app, s, it) }, d.mapNotNull { climate[it.key] }, d.any { it.key in fans }, d.any { it.key in warm }, d.mapNotNull { covers[it.key] })
     }
+}
+
+/** Wie weit die Rollläden je Fenster zu sind; null, wo keiner bekannt ist. */
+fun windowsClosed(plan: FloorPlan, rooms: List<PlanContent>): List<Float?> = plan.windows.mapIndexed { i, w ->
+    val list = if (w.shutter != null) rooms.flatMap { it.covers }.filter { w.shutter in it.name.lowercase() } else rooms.firstOrNull { it.room == plan.windowRooms[i] }?.covers.orEmpty()
+    list.map { it.closed }.ifEmpty { null }?.average()?.toFloat()
 }
 
 @Composable
@@ -164,7 +172,9 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
         val unit = maxWidth / plan.width
         val paths = remember(scale, plan) { plan.Paths(scale) }
         val lit = remember(rooms) { rooms.filter { it.lampsOn > 0 }.map { it.room }.toSet() }
-        Canvas(Modifier.fillMaxSize()) { with(plan) { drawPlan(paths, lit) } }
+        val closed = remember(rooms, plan) { windowsClosed(plan, rooms) }
+        val windowed = remember(plan) { plan.windowRooms.filterNotNull().toSet() }
+        Canvas(Modifier.fillMaxSize()) { with(plan) { drawPlan(paths, lit, closed) } }
         // Die Markierung eigens zeichnen: beim Navigieren bleibt der Plan darunter unverändert
         Canvas(Modifier.fillMaxSize()) {
             val i = plan.rooms.indexOfFirst { it.name == marked }
@@ -178,7 +188,8 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
         rooms.forEach { r -> androidx.compose.runtime.key(r.room.name) {
             val b = r.room.box
             val ok = remember { OkPress() }
-            val narrow = unit * b.width < 100.dp   // Symbole passen hier nicht neben den Namen
+            val narrow = unit * b.width < 100.dp
+            val below = narrow || unit * b.width < (r.room.name.length * 7 + 50).dp   // Symbole passen hier nicht neben den Namen
             val live by androidx.compose.runtime.rememberUpdatedState(canSwitch)   // mit dem gespeicherten Stand nicht schalten
             val current by androidx.compose.runtime.rememberUpdatedState(r)
             Column(
@@ -195,13 +206,15 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
                 val signs: @Composable () -> Unit = {
                     if (r.lamps.isNotEmpty()) Icon(Icons.Rounded.Lightbulb, if (r.lampsOn > 0) "Licht an" else "Licht aus", tint = if (r.lampsOn > 0) Tone.LIGHT.color else BS.TextDim.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
                     if (r.fanOn) Icon(Icons.Rounded.Air, "Lüfter an", tint = BS.Fan, modifier = Modifier.size(12.dp))
-                    if (r.heating) Icon(Icons.Rounded.LocalFireDepartment, "Heizt", tint = BS.Warm, modifier = Modifier.size(12.dp))
+                    if (r.heating) HeatSign()
+                    // Ohne gezeichnete Fenster (Raster) steht der Rollladen als Symbol beim Namen
+                    if (r.room !in windowed && r.covers.any { it.closed > 0.5f }) Icon(Icons.Rounded.Blinds, "Rollladen zu", tint = BS.TextDim, modifier = Modifier.size(12.dp))
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(r.room.name, fontSize = if (narrow) 11.sp else 12.sp, fontWeight = FontWeight.SemiBold, color = ink, maxLines = 1, softWrap = false)
-                    if (!narrow) signs()
+                    if (!below) signs()
                 }
-                if (narrow) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { signs() }
+                if (below) Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { signs() }
                 if (r.room.name !in shared) r.temperature?.let { Text(degrees(it), fontSize = 15.sp, fontWeight = FontWeight.Medium, color = ink, maxLines = 1) }
                 // Im schmalen Flur ist für die dritte Zeile kein Platz
                 if (r.room.name !in shared && unit * b.height > 60.dp) r.humidity?.let { Text("${it.roundToInt()} %", fontSize = 11.sp, color = BS.TextDim, maxLines = 1) }
@@ -217,12 +230,17 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
                 }
             }
         }
-        Row(Modifier.align(Alignment.BottomStart).padding(start = 2.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Box(Modifier.size(12.dp).background(FloorPlan.litColor, RoundedCornerShape(3.dp)))
-            Text("Licht an", fontSize = 12.sp, color = BS.TextDim)
-            Text("·  OK öffnet den Raum  ·  OK halten schaltet sein Licht", fontSize = 12.sp, color = BS.TextDim, maxLines = 1)
-        }
     }
+}
+
+/** Heizkörper mit aufsteigender Wärme: Hier heizt es gerade. */
+@Composable
+private fun HeatSign() = Canvas(Modifier.size(15.dp)) {
+    val u = size.width / 15f; val c = BS.Warm; val w = 1.5f * u
+    fun line(x1: Float, y1: Float, x2: Float, y2: Float) = drawLine(c, Offset(x1 * u, y1 * u), Offset(x2 * u, y2 * u), w, androidx.compose.ui.graphics.StrokeCap.Round)
+    for (x in listOf(3f, 6f, 9f, 12f)) line(x, 7.5f, x, 13.5f)
+    line(1.5f, 9f, 13.5f, 9f); line(1.5f, 12f, 13.5f, 12f)
+    for (x in listOf(4.5f, 7.5f, 10.5f)) { line(x, 5f, x + 0.9f, 3.4f); line(x + 0.9f, 3.4f, x, 1.5f) }
 }
 
 // ---------------------------------------------------------------- Karten

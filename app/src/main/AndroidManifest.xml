@@ -96,6 +96,7 @@
         <service android:name=".ring.RingPushService" android:exported="false">
             <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
         </service>
+        <receiver android:name=".ui.PlanCheck" android:exported="true" android:permission="android.permission.DUMP" />
         <receiver android:name=".ring.RingCheck" android:exported="true" android:permission="android.permission.DUMP" />
 </application>
 </manifest>

@@ -14,7 +14,7 @@ aus dem Ordner. Entfernen: Einstellungen → Darstellung → „Grundriss entfer
 
 ## Aufbau
 
-Alle Maße in einer beliebigen Einheit, Ursprung oben links, möglichst quer (etwa 1,8 : 1). Unten links bleibt am besten etwas Platz für die Legende.
+Alle Maße in einer beliebigen Einheit, Ursprung oben links, möglichst quer (etwa 1,8 : 1).
 Rechtecke sind `[links, oben, rechts, unten]`, Umrisse `[x, y, x, y, …]`.
 
 ```json
@@ -34,4 +34,8 @@ Rechtecke sind `[links, oben, rechts, unten]`, Umrisse `[x, y, x, y, …]`.
 
 - `aliases`: Namen, unter denen der Raum in der App vorkommt. Teil des Namens reicht.
 - `zones`: offene Bereiche mit gemeinsamer Temperatur; `at` ist die Mitte der Anzeige.
+- `windows`: `[links, oben, rechts, unten]` oder ausführlich
+  `{ "rect": [100, 5, 200, 15], "room": "Küche", "shutter": "Küche links", "door": true, "hinge": "right" }`.
+  Rollläden des Raums erscheinen von selbst auf seinen Fenstern. `shutter` (Teil des Gerätenamens) ordnet einen bestimmten zu,
+  `door` zeichnet einen Flügel zum Öffnen. Prüfen: `adb shell am broadcast -n de.oettlin.smarthometv/.ui.PlanCheck`, dann `adb logcat -d -s PlanCheck`.
 - `furniture`: fünfter Wert ist der Eckenradius.

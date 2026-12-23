@@ -25,12 +25,18 @@ class PlanRoom(val name: String, val aliases: List<String>, val box: Rect, val c
 class PlanZone(val rooms: Set<String>, val x: Float, val y: Float)
 
 /**
+ * Fenster oder Balkontür ([door]: lässt sich öffnen, Anschlag rechts mit [hingeRight]). [room] ist sonst der nächste Raum drinnen,
+ * [shutter] ein Teil des Rollladennamens; ohne Angabe gelten die Rollläden des Raums.
+ */
+class PlanWindow(val rect: FloatArray, val room: String?, val shutter: String?, val door: Boolean, val hingeRight: Boolean)
+
+/**
  * Grundriss für die Übersicht. Er gehört zur Wohnung und nicht in die App: Jeder Fernseher bekommt seine eigene Datei
  * `grundriss.json` (Aufbau: docs/GRUNDRISS.md). Ohne Datei entsteht ein Raster aus den Räumen der App.
  */
 class FloorPlan private constructor(
     val width: Float, val height: Float, val rooms: List<PlanRoom>, val zones: List<PlanZone>, private val grid: Boolean,
-    private val outline: List<Float> = emptyList(), private val doors: List<FloatArray> = emptyList(), private val windows: List<FloatArray> = emptyList(),
+    private val outline: List<Float> = emptyList(), private val doors: List<FloatArray> = emptyList(), val windows: List<PlanWindow> = emptyList(),
     private val entrances: List<FloatArray> = emptyList(), private val walls: List<FloatArray> = emptyList(), private val furniture: List<FloatArray> = emptyList(),
 ) {
     /** Raum des Plans zu einem Raum- oder Gerätenamen der App; der längste passende Name gewinnt („Gästebad“ vor „Bad“). */
@@ -41,14 +47,22 @@ class FloorPlan private constructor(
             .firstOrNull { (a, _) -> if (a.length > 3) a in n else Regex("(^|[^\\p{L}])${Regex.escape(a)}($|[^\\p{L}])").containsMatchIn(n) }?.second
     }
 
+    /** Zu welchem Raum jedes Fenster gehört. */
+    val windowRooms: List<PlanRoom?> = windows.map { w ->
+        val x = (w.rect[0] + w.rect[2]) / 2; val y = (w.rect[1] + w.rect[3]) / 2
+        rooms.firstOrNull { it.name == w.room } ?: rooms.filter { !it.outdoor }.minByOrNull { r ->
+            val dx = maxOf(r.box.left - x, 0f, x - r.box.right); val dy = maxOf(r.box.top - y, 0f, y - r.box.bottom); dx * dx + dy * dy
+        }
+    }
+
     /** Fertige Pfade für eine Größe: beim Zeichnen wird nichts mehr berechnet. */
     inner class Paths(val scale: Float) {
         val outline = path(this@FloorPlan.outline, scale)
         val rooms = this@FloorPlan.rooms.map { path(it.corners, scale) }
     }
 
-    /** [lit]: Räume, in denen Licht brennt. */
-    fun DrawScope.drawPlan(p: Paths, lit: Set<PlanRoom>) {
+    /** [lit]: Räume, in denen Licht brennt. [closed]: je Fenster, wie weit der Rollladen zu ist (0..1), null = keiner bekannt. */
+    fun DrawScope.drawPlan(p: Paths, lit: Set<PlanRoom>, closed: List<Float?>) {
         val wall = if (BS.light) Color(0xFF8C929E) else Color(0xFF5A606C)
         val floor = if (BS.light) Color(0xFFF4F5F8) else Color(0xFF1B1E25)
         val ink = if (BS.light) Color.Black else Color.White
@@ -65,17 +79,61 @@ class FloorPlan private constructor(
             if (r.outdoor || grid) drawPath(p.rooms[i], wall, style = Stroke(1.5.dp.toPx()))
         }
         doors.forEach { rect(it, floor) }
-        windows.forEach { rect(it, Color(0xFF7FB4F5), 3f) }
         entrances.forEach { rect(it, Color(0xFFB98A5A), 3f) }
         furniture.forEach { rect(it, ink.copy(alpha = 0.045f), it.getOrElse(4) { 0f }); rect(it, ink.copy(alpha = 0.10f), it.getOrElse(4) { 0f }, stroke = true) }
         rooms.forEachIndexed { i, r -> if (r in lit) drawPath(p.rooms[i], litColor) }
         walls.forEach { rect(it, wall) }
+        windows.forEachIndexed { i, w ->
+            if (w.door) doorLeaf(w, windowRooms[i], p.scale, ink.copy(alpha = 0.45f))
+            rect(w.rect, Color(0xFF7FB4F5), 3f)
+            closed.getOrNull(i)?.takeIf { it > 0.02f }?.let { shutter(w.rect, it, p.scale) }
+        }
+    }
+
+    /** Offen gezeichneter Flügel mit Schwenkbogen in den Raum hinein, wie in Bauplänen. */
+    private fun DrawScope.doorLeaf(w: PlanWindow, room: PlanRoom?, scale: Float, c: Color) {
+        val r = w.rect; val line = Stroke(1.dp.toPx())
+        val flat = r[2] - r[0] >= r[3] - r[1]
+        val len = (if (flat) r[2] - r[0] else r[3] - r[1]) * scale
+        val center = room?.box?.center ?: return
+        val x: Float; val y: Float; val from: Float
+        if (flat) {
+            val up = center.y < r[1]
+            x = (if (w.hingeRight) r[2] else r[0]) * scale; y = (if (up) r[1] else r[3]) * scale
+            drawLine(c, Offset(x, y), Offset(x, if (up) y - len else y + len), 2.dp.toPx())
+            from = if (up) (if (w.hingeRight) 180f else 270f) else (if (w.hingeRight) 90f else 0f)
+        } else {
+            val left = center.x < r[0]
+            x = (if (left) r[0] else r[2]) * scale; y = (if (w.hingeRight) r[3] else r[1]) * scale
+            drawLine(c, Offset(x, y), Offset(if (left) x - len else x + len, y), 2.dp.toPx())
+            from = if (left) (if (w.hingeRight) 180f else 90f) else (if (w.hingeRight) 270f else 0f)
+        }
+        drawArc(c, from, 90f, false, Offset(x - len, y - len), Size(len * 2, len * 2), style = line)
+    }
+
+    /** Rollladen: Lamellen über dem Glas, so weit wie er zu ist. */
+    private fun DrawScope.shutter(r: FloatArray, closed: Float, scale: Float) {
+        val flat = r[2] - r[0] >= r[3] - r[1]
+        val out = 1.5.dp.toPx()
+        val a = Offset(r[0] * scale - (if (flat) 0f else out), r[1] * scale - (if (flat) out else 0f))
+        val full = Size((r[2] - r[0]) * scale + (if (flat) 0f else 2 * out), (r[3] - r[1]) * scale + (if (flat) 2 * out else 0f))
+        val size = if (flat) Size(full.width * closed, full.height) else Size(full.width, full.height * closed)
+        drawRoundRect(shutterColor, a, size, CornerRadius(1.5.dp.toPx()))
+        val step = 4.dp.toPx(); var at = step
+        val gap = (if (BS.light) Color.White else Color.Black).copy(alpha = 0.45f)
+        while (at < (if (flat) size.width else size.height)) {
+            if (flat) drawLine(gap, Offset(a.x + at, a.y), Offset(a.x + at, a.y + size.height), 1.dp.toPx())
+            else drawLine(gap, Offset(a.x, a.y + at), Offset(a.x + size.width, a.y + at), 1.dp.toPx())
+            at += step
+        }
     }
 
     companion object {
         private const val TAG = "FloorPlan"
         const val FILE = "grundriss.json"
         val litColor get() = Tone.LIGHT.color.copy(alpha = if (BS.light) 0.55f else 0.34f)
+
+        val shutterColor get() = if (BS.light) Color(0xFF5E6572) else Color(0xFFD3D8E2)
 
         private fun path(c: List<Float>, scale: Float) = Path().apply {
             c.chunked(2).forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * scale, y * scale) else lineTo(x * scale, y * scale) }
@@ -98,7 +156,7 @@ class FloorPlan private constructor(
             val w = 1753f; val h = 950f; val gap = 14f
             val rows = ceil(sqrt(names.size / 1.7)).toInt().coerceAtLeast(1)
             val list = names.chunked(ceil(names.size / rows.toDouble()).toInt().coerceAtLeast(1))
-            val rh = (h - 90f - gap * (list.size - 1)) / list.size.coerceAtLeast(1)   // unten bleibt Platz für die Legende
+            val rh = (h - gap * (list.size - 1)) / list.size.coerceAtLeast(1)
             return FloorPlan(w, h, list.flatMapIndexed { y, row ->
                 val cw = (w - gap * (row.size - 1)) / row.size
                 row.mapIndexed { x, n -> val r = Rect(Offset(x * (cw + gap), y * (rh + gap)), Size(cw, rh)); PlanRoom(n, emptyList(), r, r.asCorners()) }
@@ -110,6 +168,14 @@ class FloorPlan private constructor(
         private fun JSONArray?.strings() = this?.let { a -> List(a.length()) { a.getString(it) } }.orEmpty()
         private fun JSONArray?.objects() = this?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
         private fun JSONObject.rects(key: String) = optJSONArray(key)?.let { a -> List(a.length()) { a.getJSONArray(it).floats().toFloatArray().also { r -> require(r.size >= 4) { key } } } }.orEmpty()
+
+        /** `[l, o, r, u]` oder `{ "rect": […], "room": …, "shutter": …, "door": true, "hinge": "right" }`. */
+        private fun window(v: Any): PlanWindow {
+            val o = v as? JSONObject
+            val r = (o?.getJSONArray("rect") ?: v as JSONArray).floats().toFloatArray()
+            require(r.size >= 4) { "windows" }
+            return PlanWindow(r, o?.optString("room")?.ifBlank { null }, o?.optString("shutter")?.lowercase()?.ifBlank { null }, o?.optBoolean("door") == true, o?.optString("hinge") == "right")
+        }
 
         fun parse(text: String): FloorPlan {
             val o = JSONObject(text)
@@ -126,7 +192,7 @@ class FloorPlan private constructor(
             require(w > 0 && h > 0)
             return FloorPlan(w, h, rooms,
                 o.optJSONArray("zones").objects().map { z -> val at = z.getJSONArray("at").floats(); PlanZone(z.getJSONArray("rooms").strings().toSet(), at[0], at[1]) },
-                false, outline, o.rects("doors"), o.rects("windows"), o.rects("entrances"), o.rects("walls"), o.rects("furniture"))
+                false, outline, o.rects("doors"), o.optJSONArray("windows")?.let { a -> List(a.length()) { window(a.get(it)) } }.orEmpty(), o.rects("entrances"), o.rects("walls"), o.rects("furniture"))
         }
     }
 }

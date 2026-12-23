@@ -141,3 +141,22 @@ fun climates(app: App, s: HomeSnapshot): List<Climate> = deviceCatalog(app, s).m
         else -> null
     }?.takeIf { it.temperature != null || it.humidity != null }
 }
+
+// ------------------------------------------------------------------ Rollläden
+
+/** Rollladen; [closed] 0 = offen, 1 = zu. */
+data class Cover(val key: String, val name: String, val closed: Float)
+
+fun covers(app: App, s: HomeSnapshot): List<Cover> = deviceCatalog(app, s).mapNotNull { d ->
+    val id = d.key.substringAfter(':')
+    when (d.key.substringBefore(':')) {
+        "shelly" -> s.shelly.channels.firstOrNull { it.key == id && it.roller && it.reachable }?.let { c ->
+            Cover(d.key, d.name, c.position?.let { 1f - it / 100f } ?: if (c.lastDirection == "open") 0f else 1f)
+        }
+        "homee" -> s.homee.nodes[id.toIntOrNull()]?.takeIf { it.available }?.let { n ->
+            (n.attr(HomeeType.POSITION)?.let { (it.value / 100).toFloat() } ?: when (n.attr(HomeeType.UP_DOWN)?.value) { 0.0 -> 0f; 1.0 -> 1f; else -> null })
+                ?.let { Cover(d.key, d.name, it) }
+        }
+        else -> null
+    }?.let { it.copy(closed = it.closed.coerceIn(0f, 1f)) }
+}
