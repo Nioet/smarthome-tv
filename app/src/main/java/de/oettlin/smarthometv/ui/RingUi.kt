@@ -145,15 +145,15 @@ internal fun RingPage(app: App) {
         val next = ring.places[(ring.places.indexOfFirst { it.id == prefs.ringPlace } + 1) % ring.places.size]
         chosen = next.name; app.ring.choosePlace(next.id)
     } else InfoRow("Standort", chosen)
-    InfoRow("Geräte", if (!ring.loaded) ring.error ?: "Lade …" else ring.devices.joinToString { it.name }.ifBlank { if (place == null) "Erst Standort wählen" else "Keine gefunden" })
+    InfoRow("Geräte", if (!ring.loaded) (if (ring.error != null) "Keine Verbindung" else "Lade …") else ring.devices.joinToString { it.name }.ifBlank { if (place == null) "Erst Standort wählen" else "Keine gefunden" })
     InfoRow("Klingeln auf diesem Fernseher", when (ring.push) { true -> "Bereit"; false -> "Nicht möglich"; null -> "Lade …" })
     if (ring.devices.any { it.intercom }) {
         if (PinLock.isSet(prefs)) ToggleRow("Haustür öffnen erlauben", prefs.ringOpen) { prefs.ringOpen = it }
         else InfoRow("Haustür öffnen", "Braucht einen PIN")
     }
+    if (ring.error != null) { ActionRow("Erneut versuchen") { app.ring.retry() }; Note(ring.error, warn = true) }
     ActionRow("Klingeln ausprobieren") { de.oettlin.smarthometv.ring.RingOverlay.show(app, ring.devices.firstOrNull() ?: RingDevice(1, "Haustür", "doorbell", "", null, true), null, demo = ring.devices.isEmpty(), force = true) }
     ActionRow("Abmelden") { app.ring.logout() }
-    Note(ring.error, warn = true)
     Note("Nur die Tür des gewählten Standorts klingelt hier. Im Kino-Modus und in der Ruhezeit (Einblendungen) bleibt die Meldung aus.")
 }
 

@@ -11,8 +11,8 @@ import java.security.MessageDigest
 import java.security.SecureRandom
 
 /**
- * Anmeldung auf Rings eigener Seite (OAuth mit PKCE), in einem normalen Browser am Computer. Ring weist die direkte Anmeldung
- * mit Passwort und eingebettete Browserfenster mit 406 ab. Der Fernseher zeigt dafür eine kleine Hilfsseite im Heimnetz:
+ * Anmeldung auf Rings eigener Seite (OAuth mit PKCE), in einem normalen Browser am Computer. Die direkte Anmeldung
+ * mit Passwort weist Ring vielfach mit 406 ab (auch ohne VPN, siehe dgreif/ring#1883). Der Fernseher zeigt dafür eine kleine Hilfsseite im Heimnetz:
  * Link zu Ring, danach die Adresse der Schlussseite einfügen. Passwort und Code sieht die App nie. Der einmalige Code
  * aus der Adresse nützt ohne [verifier] niemandem, und der verlässt den Fernseher nur Richtung Ring.
  */

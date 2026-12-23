@@ -63,6 +63,7 @@ class RingController(private val app: App, private val prefs: Prefs, private val
     @Volatile private var access: String? = null
     @Volatile private var accessUntil = 0L
     private var sessionAt = 0L
+    @Volatile private var blocked = false
     private val subscribed = HashSet<Long>()
 
     fun setVisible(v: Boolean) { if (visible != v) { visible = v; if (v) applyEnabled() } }
@@ -75,7 +76,8 @@ class RingController(private val app: App, private val prefs: Prefs, private val
         if (on) job = scope.launch {
             while (isActive) {
                 val ok = load()
-                delay(if (!ok) 60_000 else if (visible) 5 * 60_000 else 30 * 60_000)
+                // Gesperrt: nicht weiter anklopfen, das verlängert eine Sperre nur
+                delay(if (blocked) 30 * 60_000 else if (!ok) 60_000 else if (visible) 5 * 60_000 else 30 * 60_000)
             }
         }
     }
@@ -98,7 +100,7 @@ class RingController(private val app: App, private val prefs: Prefs, private val
                     accept(body, refresh)
                     _state.update { it.copy(busy = false, error = null) }
                     applyEnabled()
-                } else { Log.w(TAG, "Anmelden: Fehler $status"); _state.update { it.copy(busy = false, error = if (body.optString("error") == "invalid_grant") "Der Code war abgelaufen, bitte noch einmal" else "Ring meldet Fehler $status bei der Anmeldung") } }
+                } else { Log.w(TAG, "Anmelden: Fehler $status"); _state.update { it.copy(busy = false, error = if (body.optString("error") == "invalid_grant") "Der Code war abgelaufen, bitte noch einmal" else if (status == 406) refused().message else "Ring meldet Fehler $status bei der Anmeldung") } }
             }.onFailure { e -> Log.w(TAG, "Anmelden: ${e.javaClass.simpleName}"); _state.update { it.copy(busy = false, error = "Ring ist nicht erreichbar") } }
         }
     }
@@ -114,6 +116,17 @@ class RingController(private val app: App, private val prefs: Prefs, private val
     }
 
     fun choosePlace(id: String) { prefs.ringPlace = id; _state.update { it.copy(devices = emptyList(), loaded = false) }; applyEnabled() }
+
+    fun retry() { _state.update { it.copy(error = null) }; applyEnabled() }
+
+    /** 406 kommt vom Schutzfilter vor Ring, fast immer wegen einer VPN-Adresse. */
+    private fun refused(): IOException {
+        blocked = true
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+        val vpn = cm.getNetworkCapabilities(cm.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true
+        Log.w(TAG, "406, VPN: $vpn")
+        return IOException(if (vpn) "Ring lehnt VPN-Verbindungen ab. Nimm Smarthome TV in deiner VPN-App vom VPN aus." else "Ring lehnt die Verbindung gerade ab (406), später noch einmal versuchen")
+    }
 
     private fun hardwareId(): String = prefs.ringHardware.ifBlank { UUID.randomUUID().toString().also { prefs.ringHardware = it } }
 
@@ -140,7 +153,7 @@ class RingController(private val app: App, private val prefs: Prefs, private val
             _state.update { it.copy(loggedIn = false, loaded = false, devices = emptyList()) }
             throw IOException("Ring hat den Fernseher abgemeldet, bitte neu anmelden")
         }
-        throw IOException("Ring meldet Fehler $status bei der Anmeldung")
+        throw if (status == 406) refused() else IOException("Ring meldet Fehler $status bei der Anmeldung")
     }
 
     // ------------------------------------------------------------ HTTP
@@ -154,7 +167,10 @@ class RingController(private val app: App, private val prefs: Prefs, private val
                 if (r.isSuccessful) return r.body?.bytes() ?: ByteArray(0)
                 if (r.code == 401 && attempt == 0) accessUntil = 0
                 else {
+                    val why = runCatching { r.peekBody(400).string() }.getOrDefault("").replace(Regex("\\s+"), " ")
+                    Log.w(TAG, "$method ${req.url.encodedPath.replace(Regex("[0-9]{4,}"), "#")}: ${r.code} ${r.header("Content-Type") ?: ""} ${r.header("Server") ?: ""} $why")
                     if (r.code == 404) sessionAt = 0   // Ring kennt die Sitzung nicht mehr: beim nächsten Laden neu
+                    if (r.code == 406) throw refused()
                     throw IOException(if (r.code == 429) "Zu viele Anfragen an Ring" else "Ring meldet Fehler ${r.code}")
                 }
             }
@@ -188,7 +204,9 @@ class RingController(private val app: App, private val prefs: Prefs, private val
     fun pushChanged() { if (prefs.ringEnabled && prefs.ringRefresh.isNotBlank() && sessionAt > 0) scope.launch { registerPush() } }
 
     private suspend fun load(): Boolean = try {
-        session()
+        blocked = false
+        // Ohne Sitzung fehlt höchstens das Klingeln; Geräte und Livebild sollen trotzdem gehen
+        runCatching { session() }.onFailure { if (it is CancellationException || blocked || prefs.ringRefresh.isBlank()) throw it; _state.update { s -> s.copy(push = false) } }
         val places = json("${DEVICES}locations").optJSONArray("user_locations").objects().map { RingPlace(it.optString("location_id"), it.optString("name").ifBlank { "Zuhause" }) }
         // Bei mehreren Standorten nie raten: sonst klingelt die falsche Tür
         if (places.size == 1 && prefs.ringPlace != places[0].id) prefs.ringPlace = places[0].id
