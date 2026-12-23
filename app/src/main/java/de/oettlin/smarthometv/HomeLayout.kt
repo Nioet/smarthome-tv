@@ -111,7 +111,22 @@ fun setShowAs(app: App, key: String, v: ShowAs) {
     app.roomChanges.value++
 }
 
-data class Fan(val key: String, val name: String, val on: Boolean, val reachable: Boolean)
+/** [stage]: Stufe eines Lüfters mit zwei Schaltern (0 aus, 1 Grundlast, 2 stärker); null, wenn er nur an und aus kennt. */
+data class Fan(val key: String, val name: String, val on: Boolean, val reachable: Boolean, val stage: Int? = null) {
+    val shortName get() = name.removePrefix("Lüfter ").removePrefix("Ventilator ")
+}
+
+/** Die beiden Schalter eines zweistufigen Lüfters an einem homee-Gerät: erst Grundlast, dann die stärkere Stufe. */
+fun fanSwitches(app: App, n: de.oettlin.smarthometv.homee.HomeeNode): List<de.oettlin.smarthometv.homee.HomeeAttr>? =
+    if ("homee:${n.id}" !in app.prefs.asFan) null else n.attrs.filter { it.type == HomeeType.ON_OFF && it.editable }.sortedBy { it.id }.takeIf { it.size == 2 }
+
+fun fanStage(app: App, n: de.oettlin.smarthometv.homee.HomeeNode): Int? = fanSwitches(app, n)?.let { (base, strong) -> if (strong.value > 0) 2 else if (base.value > 0) 1 else 0 }
+
+/** Stufe 2 lässt die Grundlast an, so wie homee es selbst schaltet; 0 schaltet beide aus. */
+fun setFanStage(app: App, n: de.oettlin.smarthometv.homee.HomeeNode, stage: Int) {
+    val (base, strong) = fanSwitches(app, n) ?: return
+    listOf(base to (stage >= 1), strong to (stage >= 2)).forEach { (a, on) -> if ((a.value > 0) != on) app.homee.set(n.id, a.id, if (on) 1.0 else 0.0) }
+}
 
 fun fans(app: App, s: HomeSnapshot): List<Fan> = deviceCatalog(app, s).filter { isSwitch(s, it.key) && showAs(app, s, it.key) == ShowAs.FAN }.mapNotNull { d ->
     val id = d.key.substringAfter(':')
@@ -119,7 +134,7 @@ fun fans(app: App, s: HomeSnapshot): List<Fan> = deviceCatalog(app, s).filter { 
         "hue" -> s.hue.lights[id]?.let { Fan(d.key, d.name, it.on, it.reachable) }
         "shelly" -> s.shelly.channels.firstOrNull { it.key == id }?.let { Fan(d.key, d.name, it.on, it.reachable) }
         "meross" -> s.meross.channels.firstOrNull { it.key == id }?.let { Fan(d.key, d.name, it.on, it.reachable) }
-        "homee" -> s.homee.nodes[id.toIntOrNull()]?.let { n -> Fan(d.key, d.name, (n.attr(HomeeType.ON_OFF)?.value ?: 0.0) > 0, n.available) }
+        "homee" -> s.homee.nodes[id.toIntOrNull()]?.let { n -> val stage = fanStage(app, n); Fan(d.key, d.name, stage?.let { it > 0 } ?: ((n.attr(HomeeType.ON_OFF)?.value ?: 0.0) > 0), n.available, stage) }
         else -> null
     }
 }

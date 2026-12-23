@@ -43,9 +43,17 @@ fun bambuStatus(p: BambuPrinter): String = when {
     else -> bambuStateName(p)
 }
 
+/** Ist-Wert, beim Heizen mit Ziel: „180 → 220 °C“. */
+private fun heatingTo(now: Double, target: Double?) = if (target != null && target > now + 3) "${now.toInt()} → ${target.toInt()}" else "${now.toInt()}"
+
+/** Kurz für die Karte in der Übersicht. */
+fun bambuTempsShort(p: BambuPrinter): String = listOfNotNull(
+    p.nozzle?.let { "Düse ${it.toInt()}°" }, p.bed?.let { "Bett ${it.toInt()}°" }, p.chamber?.takeIf { it > 0 }?.let { "Innen ${it.toInt()}°" },
+).joinToString("\u2002")
+
 fun bambuTemps(p: BambuPrinter): String = listOfNotNull(
-    p.nozzle?.let { "Düse ${it.toInt()} °C" + (p.nozzle2?.let { n2 -> " / ${n2.toInt()} °C" } ?: "") },
-    p.bed?.let { "Bett ${it.toInt()} °C" },
+    p.nozzle?.let { "Düse ${heatingTo(it, p.nozzleTarget)} °C" + (p.nozzle2?.let { n2 -> " / ${n2.toInt()} °C" } ?: "") },
+    p.bed?.let { "Bett ${heatingTo(it, p.bedTarget)} °C" },
     p.chamber?.takeIf { it > 0 }?.let { "Kammer ${it.toInt()} °C" },
 ).joinToString(" · ")
 

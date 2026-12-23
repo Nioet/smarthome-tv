@@ -349,6 +349,8 @@ object BridgeCatalog {
                 { (node()?.attr(HomeeType.ON_OFF)?.value ?: v(HomeeType.DIMMING_LEVEL)) > 0 },
                 { on -> if (onOff != null) app.homee.set(id, onOff.id, if (on) 1.0 else 0.0) else app.homee.set(id, dim.id, if (on) 100.0 else 0.0) },
                 { v(HomeeType.DIMMING_LEVEL).toInt() }, { l -> app.homee.set(id, dim.id, l.toDouble()) })
+            de.oettlin.smarthometv.fanSwitches(app, n) != null -> out += BSwitch(k, n.name, "homee", { (node()?.let { de.oettlin.smarthometv.fanStage(app, it) } ?: 0) > 0 },
+                { on -> node()?.let { if (on != ((de.oettlin.smarthometv.fanStage(app, it) ?: 0) > 0)) de.oettlin.smarthometv.setFanStage(app, it, if (on) 1 else 0) } })
             onOff != null && onOff.editable -> out += BSwitch(k, n.name, "homee", { v(HomeeType.ON_OFF) > 0 }, { on -> app.homee.set(id, onOff.id, if (on) 1.0 else 0.0) })
         }
         if (n.attr(HomeeType.OPEN_CLOSE) != null && pos == null) out += BContact("$k:c", n.name, "homee") { v(HomeeType.OPEN_CLOSE) > 0 }

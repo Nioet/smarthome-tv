@@ -25,16 +25,17 @@ class PlanRoom(val name: String, val aliases: List<String>, val box: Rect, val c
 class PlanZone(val rooms: Set<String>, val x: Float, val y: Float)
 
 /**
- * Fenster oder Balkontür ([door]: lässt sich öffnen, Anschlag rechts mit [hingeRight]). [room] ist sonst der nächste Raum drinnen,
- * [shutter] ein Teil des Rollladennamens; ohne Angabe gelten die Rollläden des Raums.
+ * Fenster oder Balkontür ([door]: lässt sich öffnen, Anschlag rechts mit [hingeRight]; [slide]: Schiebetür, die im Plan nach „right“, „left“, „up“ oder „down“ aufgeht). [room] ist sonst der nächste Raum drinnen,
+ * [contact] ein Teil des Namens des Türkontakts, [shutter] ein Teil des Rollladennamens; ohne Angabe gelten die Rollläden des Raums.
  */
-class PlanWindow(val rect: FloatArray, val room: String?, val shutter: String?, val door: Boolean, val hingeRight: Boolean)
+class PlanWindow(val rect: FloatArray, val room: String?, val shutter: String?, val door: Boolean, val hingeRight: Boolean, val slide: String? = null, val contact: String? = null)
 
 /**
  * Was sich im Plan laufend ändert. [lit]: Räume mit Licht; [closed]: je Fenster, wie weit der Rollladen zu ist (0..1), null = keiner bekannt;
+ * [open]: je Fenster, ob sein Kontakt „offen“ meldet;
  * [door]: Farbe der Wohnungstür nach ihrem Schloss; [solar]: Die Module liefern Strom; [charge]: Akkustand 0..1.
  */
-data class PlanLive(val lit: Set<PlanRoom>, val closed: List<Float?>, val door: Color?, val solar: Boolean, val charge: Float?)
+data class PlanLive(val lit: Set<PlanRoom>, val closed: List<Float?>, val open: List<Boolean?>, val door: Color?, val solar: Boolean, val charge: Float?)
 
 /**
  * Grundriss für die Übersicht. Er gehört zur Wohnung und nicht in die App: Jeder Fernseher bekommt seine eigene Datei
@@ -97,10 +98,24 @@ class FloorPlan private constructor(
         panels.forEach { panel(it, live.solar, p.scale) }
         batteries.forEach { battery(it, live.charge, p.scale, ink) }
         windows.forEachIndexed { i, w ->
-            if (w.door) doorLeaf(w, windowRooms[i], p.scale, ink.copy(alpha = 0.45f))
+            if (w.slide != null) slidingLeaf(w, windowRooms[i], live.open.getOrNull(i) == true, p.scale, ink) else if (w.door) doorLeaf(w, windowRooms[i], p.scale, ink.copy(alpha = 0.45f))
             rect(w.rect, Color(0xFF7FB4F5), 3f)
             live.closed.getOrNull(i)?.takeIf { it > 0.02f }?.let { shutter(w.rect, it, p.scale) }
         }
+    }
+
+    /** Schiebetür: Der Flügel steht vor der Öffnung; meldet der Türkontakt „offen“, ist er zur Seite geschoben und orange. */
+    private fun DrawScope.slidingLeaf(w: PlanWindow, room: PlanRoom?, open: Boolean, scale: Float, ink: Color) {
+        val r = w.rect; val center = room?.box?.center ?: return
+        val flat = r[2] - r[0] >= r[3] - r[1]
+        val a0 = (if (flat) r[0] else r[1]) * scale; val a1 = (if (flat) r[2] else r[3]) * scale
+        val shift = if (!open) 0f else (a1 - a0) * if (w.slide == "right" || w.slide == "down") 0.9f else -0.9f
+        val inward = if ((if (flat) center.y < r[1] else center.x < r[0])) -1f else 1f
+        val edge = (if (flat) (if (inward < 0) r[1] else r[3]) else (if (inward < 0) r[0] else r[2])) * scale
+        // Offen weiter im Raum, damit der Auswahlrahmen ihn nicht verdeckt
+        val b = edge + inward * (if (open) 8.dp else 4.dp).toPx()
+        fun at(a: Float) = if (flat) Offset(a + shift, b) else Offset(b, a + shift)
+        drawLine(if (open) Color(0xFFF0912B) else ink.copy(alpha = 0.6f), at(a0), at(a1), (if (open) 3.dp else 2.5.dp).toPx())
     }
 
     /** Offen gezeichneter Flügel mit Schwenkbogen in den Raum hinein, wie in Bauplänen. */
@@ -214,12 +229,12 @@ class FloorPlan private constructor(
         private fun JSONArray?.objects() = this?.let { a -> List(a.length()) { a.getJSONObject(it) } }.orEmpty()
         private fun JSONObject.rects(key: String) = optJSONArray(key)?.let { a -> List(a.length()) { a.getJSONArray(it).floats().toFloatArray().also { r -> require(r.size >= 4) { key } } } }.orEmpty()
 
-        /** `[l, o, r, u]` oder `{ "rect": […], "room": …, "shutter": …, "door": true, "hinge": "right" }`. */
+        /** `[l, o, r, u]` oder `{ "rect": […], "room": …, "shutter": …, "door": true, "hinge": "right" }`; Schiebetür: `"slide": "right"`. */
         private fun window(v: Any): PlanWindow {
             val o = v as? JSONObject
             val r = (o?.getJSONArray("rect") ?: v as JSONArray).floats().toFloatArray()
             require(r.size >= 4) { "windows" }
-            return PlanWindow(r, o?.optString("room")?.ifBlank { null }, o?.optString("shutter")?.lowercase()?.ifBlank { null }, o?.optBoolean("door") == true, o?.optString("hinge") == "right")
+            return PlanWindow(r, o?.optString("room")?.ifBlank { null }, o?.optString("shutter")?.lowercase()?.ifBlank { null }, o?.optBoolean("door") == true, o?.optString("hinge") == "right", o?.optString("slide")?.ifBlank { null }, o?.optString("contact")?.lowercase()?.ifBlank { null })
         }
 
         fun parse(text: String): FloorPlan {

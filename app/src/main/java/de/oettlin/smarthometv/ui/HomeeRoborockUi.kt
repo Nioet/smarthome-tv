@@ -65,11 +65,13 @@ private fun homeeEffect(n: HomeeNode): TileEffect? {
 
 fun homeeOn(n: HomeeNode): Boolean = (n.attr(T.ON_OFF)?.value ?: 0.0) > 0
 
-fun homeeStatus(n: HomeeNode): String {
+/** [stage]: Stufe eines zweistufigen Lüfters, sonst null. */
+fun homeeStatus(n: HomeeNode, stage: Int? = null): String {
     if (!n.available) return "Nicht erreichbar"
     homeeAlarm(n)?.let { return it }
     val parts = ArrayList<String>()
-    n.attr(T.ON_OFF)?.let { a -> parts += if (a.value > 0) (n.attr(T.DIMMING_LEVEL)?.let { "An · ${it.value.toInt()} %" } ?: "An") else "Aus" }
+    if (stage != null) parts += when (stage) { 0 -> "Aus"; 1 -> "Grundlast"; else -> "Stark" }
+    else n.attr(T.ON_OFF)?.let { a -> parts += if (a.value > 0) (n.attr(T.DIMMING_LEVEL)?.let { "An · ${it.value.toInt()} %" } ?: "An") else "Aus" }
     n.attr(T.TEMPERATURE)?.let { parts += "${f1(it.value)} °C" }
     n.attr(T.TARGET_TEMPERATURE)?.let { parts += "Soll ${f1(it.value)} °C" }
     n.attr(T.RELATIVE_HUMIDITY)?.let { parts += "${it.value.toInt()} %" }
@@ -93,12 +95,13 @@ private fun homeeTone(n: HomeeNode): Tone? {
 fun HomeeTile(app: App, n: HomeeNode, onDetail: () -> Unit) {
     val (icon, tint) = homeeIcon(n)
     val sw = n.attr(T.ON_OFF)?.takeIf { it.editable }
-    AccessoryTile(icon, tint, n.name, homeeStatus(n), on = n.available && homeeOn(n), warn = homeeAlarm(n) != null,
+    val stage = de.oettlin.smarthometv.fanStage(app, n)
+    AccessoryTile(icon, tint, n.name, homeeStatus(n, stage), on = n.available && (stage?.let { it > 0 } ?: homeeOn(n)), warn = homeeAlarm(n) != null,
         // Ein offener Rollladen läuft nicht: neutral, das Lamellenbild zeigt den Stand
         tone = homeeTone(n) ?: if (sw == null && (n.attr(T.POSITION) ?: n.attr(T.UP_DOWN)) != null) Tone.OFF else null,
         effect = homeeEffect(n),
         onLongClick = onDetail,
-        onClick = { if (sw != null) app.homee.set(n.id, sw.id, if (sw.value > 0) 0.0 else 1.0) else onDetail() })
+        onClick = { if (stage != null) de.oettlin.smarthometv.setFanStage(app, n, if (stage > 0) 0 else 1) else if (sw != null) app.homee.set(n.id, sw.id, if (sw.value > 0) 0.0 else 1.0) else onDetail() })
 }
 
 @Composable
@@ -106,8 +109,11 @@ fun HomeeDialog(app: App, n: HomeeNode, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.popIn().width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text(n.name, fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
-            Text(listOfNotNull(n.group, homeeStatus(n)).joinToString(" · "), fontSize = 15.sp, color = BS.TextDim)
-            n.attr(T.ON_OFF)?.takeIf { it.editable }?.let { a ->
+            Text(listOfNotNull(n.group, homeeStatus(n, de.oettlin.smarthometv.fanStage(app, n))).joinToString(" · "), fontSize = 15.sp, color = BS.TextDim)
+            val stage = de.oettlin.smarthometv.fanStage(app, n)
+            if (stage != null) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf("Aus", "Grundlast", "Stark").forEachIndexed { i, t -> ChipButton(t, selected = stage == i) { de.oettlin.smarthometv.setFanStage(app, n, i) } }
+            } else n.attr(T.ON_OFF)?.takeIf { it.editable }?.let { a ->
                 ChipButton(if (a.value > 0) "Ausschalten" else "Einschalten", selected = a.value > 0) { app.homee.set(n.id, a.id, if (a.value > 0) 0.0 else 1.0) }
             }
             n.attr(T.DIMMING_LEVEL)?.takeIf { it.editable }?.let { a ->

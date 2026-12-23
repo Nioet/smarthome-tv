@@ -79,7 +79,9 @@ sealed interface OverviewTarget {
 }
 
 /** Ein Raum des Grundrisses mit allem, was die App dort kennt. */
-class PlanContent(val room: PlanRoom, val devices: List<DeviceRef>, val lamps: List<Lamp>, val climate: List<Climate>, val fanOn: Boolean, val heating: Boolean, val covers: List<de.oettlin.smarthometv.Cover>) {
+class PlanContent(val room: PlanRoom, val devices: List<DeviceRef>, val lamps: List<Lamp>, val climate: List<Climate>, val fans: List<de.oettlin.smarthometv.Fan>, val heating: Boolean, val covers: List<de.oettlin.smarthometv.Cover>) {
+    val fanOn = fans.any { it.on }
+    val fanStage = fans.mapNotNull { it.stage }.maxOrNull()?.takeIf { it > 0 }
     val lampsOn = lamps.count { it.on && it.reachable }
     val temperature = climate.mapNotNull { it.temperature }.ifEmpty { null }?.average()
     val humidity = climate.mapNotNull { it.humidity }.ifEmpty { null }?.average()
@@ -99,12 +101,12 @@ fun planContents(app: App, s: HomeSnapshot, all: List<HomeRoom>, plan: FloorPlan
         r.devices.forEach { d -> if (!d.key.startsWith("lights:")) (room ?: plan.match(d.name))?.let { by.getOrPut(it) { mutableListOf() } += d } }
     }
     val climate = de.oettlin.smarthometv.climates(app, s).associateBy { it.key }
-    val fans = de.oettlin.smarthometv.fans(app, s).filter { it.on && it.reachable }.map { it.key }.toSet()
+    val fans = de.oettlin.smarthometv.fans(app, s).filter { it.on && it.reachable }.associateBy { it.key }
     val warm = s.tado.rooms.filter { it.heating > 0 }.map { "tado:${it.id}" }.toSet()
     val covers = de.oettlin.smarthometv.covers(app, s).associateBy { it.key }
     return plan.rooms.map { p ->
         val d = by[p].orEmpty()
-        PlanContent(p, d, d.mapNotNull { de.oettlin.smarthometv.lampOf(app, s, it) }, d.mapNotNull { climate[it.key] }, d.any { it.key in fans }, d.any { it.key in warm }, d.mapNotNull { covers[it.key] })
+        PlanContent(p, d, d.mapNotNull { de.oettlin.smarthometv.lampOf(app, s, it) }, d.mapNotNull { climate[it.key] }, d.mapNotNull { fans[it.key] }, d.any { it.key in warm }, d.mapNotNull { covers[it.key] })
     }
 }
 
@@ -112,6 +114,12 @@ fun planContents(app: App, s: HomeSnapshot, all: List<HomeRoom>, plan: FloorPlan
 fun windowsClosed(plan: FloorPlan, rooms: List<PlanContent>): List<Float?> = plan.windows.mapIndexed { i, w ->
     val list = if (w.shutter != null) rooms.flatMap { it.covers }.filter { w.shutter in it.name.lowercase() } else rooms.firstOrNull { it.room == plan.windowRooms[i] }?.covers.orEmpty()
     list.map { it.closed }.ifEmpty { null }?.average()?.toFloat()
+}
+
+/** Ob das Fenster oder die Tür laut Kontakt offen ist; null ohne (erreichbaren) Kontakt. */
+fun windowsOpen(plan: FloorPlan, s: HomeSnapshot): List<Boolean?> = plan.windows.map { w ->
+    if (w.contact == null) null else s.homee.nodes.values.firstOrNull { w.contact in it.name.lowercase() && it.available }
+        ?.attr(de.oettlin.smarthometv.homee.HomeeType.OPEN_CLOSE)?.let { it.value > 0 }
 }
 
 @Composable
@@ -137,17 +145,17 @@ fun Overview(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent
                             }
                         }
                         if (modules.bambu) s.bambu.printers.firstOrNull().let { p ->
-                            StatusCard(Icons.Rounded.Print, when { p == null -> Tone.OFF; p.printing -> Tone.ACTIVE; p.finished -> Tone.DONE; else -> Tone.OFF }, "3D-Druck", p?.let { bambuStatus(it) } ?: "Lade …", Modifier.weight(1f),
-                                progress = p?.takeIf { it.printing }?.percent) { p?.let { open(OverviewTarget.Printer(it.serial)) } }
+                            StatusCard(Icons.Rounded.Print, when { p == null -> Tone.OFF; p.printing -> Tone.ACTIVE; p.finished -> Tone.DONE; else -> Tone.OFF }, "3D-Druck", p?.let { bambuStatus(it) } ?: "Lade …", Modifier.weight(1.3f),
+                                progress = p?.takeIf { it.printing }?.percent, detail = p?.takeIf { it.online }?.let { bambuTempsShort(it) }.orEmpty()) { p?.let { open(OverviewTarget.Printer(it.serial)) } }
                         }
-                        if (modules.nuki || modules.ring) DoorCard(s, modules.nuki, modules.ring, Modifier.weight(1f)) { keys ->
+                        if (modules.nuki || modules.ring) DoorCard(s, modules.nuki, modules.ring, Modifier.weight(0.9f)) { keys ->
                             open(if (keys.isEmpty()) OverviewTarget.Settings else OverviewTarget.Tiles("Türen", keys))
                         }
                         val fans = remember(s, rooms) { de.oettlin.smarthometv.fans(app, s) }
                         val on = fans.filter { it.on && it.reachable }
                         StatusCard(Icons.Rounded.Air, if (on.isNotEmpty()) Tone.AIR else Tone.OFF, "Lüfter",
-                            when { fans.isEmpty() -> "Keiner eingerichtet"; on.isEmpty() -> if (fans.size == 1) "Aus" else "Alle aus"; on.size == 1 -> "${on[0].name.removePrefix("Lüfter ")} an"; else -> "${on.size} von ${fans.size} an" },
-                            Modifier.weight(1f)) { open(OverviewTarget.Tiles("Lüfter", fans.map { it.key })) }
+                            when { fans.isEmpty() -> "Keiner eingerichtet"; on.isEmpty() -> if (fans.size == 1) "Aus" else "Alle aus"; on.size == 1 -> "${on[0].shortName} an"; else -> "${on.size} von ${fans.size} an" },
+                            Modifier.weight(1f), detail = on.filter { it.stage == 2 }.joinToString { it.shortName }, detailSign = { FanSign(2, Color.White); Spacer(Modifier.width(4.dp)) }) { open(OverviewTarget.Tiles("Lüfter", fans.map { it.key })) }
                     }
                 }
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
@@ -177,7 +185,8 @@ private fun Plan(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanCon
         val locks = if (modules.nuki) s.nuki.locks.filter { !it.opener } else emptyList()
         val lock = doorLock(locks)
         val solar = s.anker.solarPower.takeIf { modules.anker }; val soc = s.anker.batterySoc.takeIf { modules.anker }
-        val drawn = remember(lit, closed, lock, solar, soc) { PlanLive(lit, closed, lock?.color, (solar ?: 0.0) >= 5, soc?.let { (it / 100).toFloat() }) }
+        val opened = remember(plan, s.homee) { windowsOpen(plan, s) }
+        val drawn = remember(lit, closed, opened, lock, solar, soc) { PlanLive(lit, closed, opened, lock?.color, (solar ?: 0.0) >= 5, soc?.let { (it / 100).toFloat() }) }
         val windowed = remember(plan) { plan.windowRooms.filterNotNull().toSet() }
         Canvas(Modifier.fillMaxSize()) { with(plan) { drawPlan(paths, drawn) } }
         // Die Markierung eigens zeichnen: beim Navigieren bleibt der Plan darunter unverändert
@@ -210,7 +219,7 @@ private fun Plan(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanCon
                 val ink = BS.Text
                 val signs: @Composable () -> Unit = {
                     if (r.lamps.isNotEmpty()) Icon(Icons.Rounded.Lightbulb, if (r.lampsOn > 0) "Licht an" else "Licht aus", tint = if (r.lampsOn > 0) Tone.LIGHT.color else BS.TextDim.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
-                    if (r.fanOn) Icon(Icons.Rounded.Air, "Lüfter an", tint = BS.Fan, modifier = Modifier.size(12.dp))
+                    if (r.fanOn) FanSign(r.fanStage, BS.Fan)
                     if (r.heating) HeatSign()
                     if (r.room in plan.entranceRooms && lock != null) Icon(if (lock == DoorLock.LOCKED) Icons.Rounded.Lock else Icons.Rounded.LockOpen, lock.title, tint = lock.color, modifier = Modifier.size(13.dp))
                     // Ohne gezeichnete Fenster (Raster) steht der Rollladen als Symbol beim Namen
@@ -251,6 +260,11 @@ private fun doorLock(locks: List<de.oettlin.smarthometv.nuki.NukiLock>): DoorLoc
     else -> DoorLock.UNLOCKED
 }
 
+/** Lüfter an: klein und blass bei Grundlast (1), groß und kräftig bei starker Stufe (2), dazwischen ohne Stufen (null). */
+@Composable
+private fun FanSign(stage: Int?, color: Color) = Icon(Icons.Rounded.Air, when (stage) { 1 -> "Lüfter Grundlast"; 2 -> "Lüfter stark"; else -> "Lüfter an" },
+    tint = if (stage == 1) color.copy(alpha = 0.55f) else color, modifier = Modifier.size(when (stage) { 1 -> 11.dp; 2 -> 18.dp; else -> 13.dp }))
+
 /** Heizkörper mit aufsteigender Wärme: Hier heizt es gerade. */
 @Composable
 private fun HeatSign() = Canvas(Modifier.size(15.dp)) {
@@ -264,7 +278,7 @@ private fun HeatSign() = Canvas(Modifier.size(15.dp)) {
 // ---------------------------------------------------------------- Karten
 
 @Composable
-private fun Card(modifier: Modifier, tone: Tone = Tone.OFF, onClick: () -> Unit, content: @Composable ColumnScope.(ink: Color) -> Unit) {
+private fun Card(modifier: Modifier, tone: Tone = Tone.OFF, onClick: () -> Unit, vertical: androidx.compose.ui.unit.Dp = 10.dp, content: @Composable ColumnScope.(ink: Color) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(BS.tileRadius)
     val neutral = tone == Tone.OFF || tone.calm
@@ -276,7 +290,7 @@ private fun Card(modifier: Modifier, tone: Tone = Tone.OFF, onClick: () -> Unit,
         border = ClickableSurfaceDefaults.border(border = BS.glassEdge?.let { Border(it, shape = shape) } ?: Border.None,
             focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, if (BS.light) BS.Accent else Color.White), shape = shape)),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f, pressedScale = 1f),
-    ) { Column(Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp)) { content(if (neutral) BS.Text else Color.White) } }
+    ) { Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = vertical)) { content(if (neutral) BS.Text else Color.White) } }
 }
 
 @Composable
@@ -290,11 +304,12 @@ private fun CardTitle(icon: ImageVector, tint: Color, title: String, ink: Color,
 }
 
 @Composable
-private fun StatusCard(icon: ImageVector, tone: Tone, title: String, status: String, modifier: Modifier, progress: Int? = null, onClick: () -> Unit) {
-    Card(modifier, tone, onClick) { ink ->
+private fun StatusCard(icon: ImageVector, tone: Tone, title: String, status: String, modifier: Modifier, progress: Int? = null, detail: String = "", detailSign: @Composable () -> Unit = {}, onClick: () -> Unit) {
+    Card(modifier, tone, onClick, if (detail.isEmpty()) 10.dp else 7.dp) { ink ->
         CardTitle(icon, ink, title, ink)
         Spacer(Modifier.weight(1f))
-        Text(status, fontSize = 14.sp, color = ink.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(status, fontSize = 14.sp, lineHeight = 17.sp, color = ink.copy(alpha = 0.9f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (detail.isNotEmpty()) Row(Modifier.height(14.dp), verticalAlignment = Alignment.CenterVertically) { detailSign(); Text(detail, fontSize = 11.sp, lineHeight = 14.sp, letterSpacing = 0.sp, color = ink.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
         if (progress != null) Box(Modifier.padding(top = 4.dp).fillMaxWidth().height(4.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.25f))) {
             Box(Modifier.fillMaxWidth(progress.coerceIn(0, 100) / 100f).height(4.dp).background(Color.White))
         }
