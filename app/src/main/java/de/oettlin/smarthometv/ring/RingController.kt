@@ -43,8 +43,6 @@ data class RingPlace(val id: String, val name: String) : java.io.Serializable
 
 data class RingState(
     val configured: Boolean = false, val loggedIn: Boolean = false, val busy: Boolean = false,
-    /** Ring wartet auf den Bestätigungscode; Text sagt, wohin er ging. */
-    val needCode: String? = null,
     val places: List<RingPlace> = emptyList(), val devices: List<RingDevice> = emptyList(), val loaded: Boolean = false,
     /** Klingelt Ring auf diesem Fernseher? null = noch nicht angemeldet. */
     val push: Boolean? = null,
@@ -52,8 +50,8 @@ data class RingState(
 ) : java.io.Serializable
 
 /**
- * Ring über die Schnittstelle der Ring-App (inoffiziell, wie ring-client-api). Das Passwort wird nur für die Anmeldung
- * verwendet und nie gespeichert; gespeichert wird das Refresh-Token, das sich bei jeder Benutzung ändert.
+ * Ring über die Schnittstelle der Ring-App (inoffiziell, wie ring-client-api). Angemeldet wird auf Rings
+ * eigener Seite im Browser ([RingWebLogin]); gespeichert wird nur das Refresh-Token, das sich bei jeder Benutzung ändert.
  */
 class RingController(private val app: App, private val prefs: Prefs, private val scope: CoroutineScope) {
     private val _state = MutableStateFlow(RingState())
@@ -84,35 +82,28 @@ class RingController(private val app: App, private val prefs: Prefs, private val
 
     // ------------------------------------------------------------ Anmeldung
 
-    /** Erst ohne [code]; verlangt Ring einen, steht in [RingState.needCode], wohin er ging. */
-    fun login(email: String, password: String, code: String = "") {
-        if (_state.value.busy) return
+    fun webLogin(done: () -> Unit) = RingWebLogin(hardwareId()) { l, code -> finishLogin(l, code); done() }
+
+    /** Einmaligen Code von Rings Anmeldeseite gegen die Zugangstokens tauschen. */
+    private fun finishLogin(login: RingWebLogin, code: String) {
         _state.update { it.copy(busy = true, error = null) }
         scope.launch {
-            val r = runCatching { oauth(JSONObject().put("grant_type", "password").put("username", email.trim()).put("password", password), code.trim()) }
-            r.onSuccess { (status, body) ->
+            runCatching {
+                val form = okhttp3.FormBody.Builder().add("client_id", RingWebLogin.CLIENT).add("grant_type", "authorization_code").add("code", code)
+                    .add("code_verifier", login.verifier).add("redirect_uri", RingWebLogin.REDIRECT).build()
+                exchange(form)
+            }.onSuccess { (status, body) ->
                 val refresh = body.optString("refresh_token")
-                when {
-                    status in 200..299 && refresh.isNotBlank() -> {
-                        accept(body, refresh)
-                        _state.update { it.copy(busy = false, needCode = null, error = null) }
-                        applyEnabled()
-                    }
-                    status == 412 -> _state.update { it.copy(busy = false, needCode = when (body.optString("tsv_state")) {
-                        "totp" -> "Code aus deiner Authenticator-App"
-                        "" -> "Code aus SMS oder E-Mail"
-                        else -> "Code an ${body.optString("phone").ifBlank { "dein Handy" }}"
-                    }) }
-                    status == 400 && body.optString("error").startsWith("Verification Code") -> _state.update { it.copy(busy = false, needCode = it.needCode ?: "Code von Ring", error = "Der Code stimmt nicht oder ist abgelaufen") }
-                    status == 429 || body.optString("error_description").contains("too many", true) -> _state.update { it.copy(busy = false, error = "Zu viele Versuche. In 10 Minuten noch einmal.") }
-                    status == 401 || status == 400 -> _state.update { it.copy(busy = false, needCode = null, error = "Ring nimmt E-Mail oder Passwort nicht an") }
-                    else -> _state.update { it.copy(busy = false, error = "Ring meldet Fehler $status") }
-                }
+                if (status in 200..299 && refresh.isNotBlank()) {
+                    accept(body, refresh)
+                    _state.update { it.copy(busy = false, error = null) }
+                    applyEnabled()
+                } else { Log.w(TAG, "Anmelden: Fehler $status"); _state.update { it.copy(busy = false, error = if (body.optString("error") == "invalid_grant") "Der Code war abgelaufen, bitte noch einmal" else "Ring meldet Fehler $status bei der Anmeldung") } }
             }.onFailure { e -> Log.w(TAG, "Anmelden: ${e.javaClass.simpleName}"); _state.update { it.copy(busy = false, error = "Ring ist nicht erreichbar") } }
         }
     }
 
-    fun cancelLogin() { _state.update { it.copy(needCode = null, error = null, busy = false) } }
+    fun clearError() { _state.update { it.copy(error = null) } }
 
     fun logout() {
         job?.cancel()
@@ -126,10 +117,9 @@ class RingController(private val app: App, private val prefs: Prefs, private val
 
     private fun hardwareId(): String = prefs.ringHardware.ifBlank { UUID.randomUUID().toString().also { prefs.ringHardware = it } }
 
-    private fun oauth(grant: JSONObject, code: String = ""): Pair<Int, JSONObject> {
-        val body = grant.put("client_id", "ring_official_android").put("scope", "client").toString().toRequestBody(JSON)
+    private fun exchange(body: okhttp3.RequestBody): Pair<Int, JSONObject> {
         val req = Request.Builder().url("https://oauth.ring.com/oauth/token").post(body).header("Accept", "application/json")
-            .header("2fa-support", "true").header("2fa-code", code).header("hardware_id", hardwareId()).header("User-Agent", AGENT).build()
+            .header("hardware_id", hardwareId()).header("User-Agent", AGENT).build()
         return http.newCall(req).execute().use { r -> r.code to (runCatching { JSONObject(r.body?.string() ?: "") }.getOrNull() ?: JSONObject()) }
     }
 
@@ -142,7 +132,7 @@ class RingController(private val app: App, private val prefs: Prefs, private val
     private suspend fun token(): String = lock.withLock {
         access?.takeIf { it.isNotBlank() && System.currentTimeMillis() < accessUntil }?.let { return it }
         val old = prefs.ringRefresh.ifBlank { throw IOException("Nicht bei Ring angemeldet") }
-        val (status, body) = oauth(JSONObject().put("grant_type", "refresh_token").put("refresh_token", old))
+        val (status, body) = exchange(okhttp3.FormBody.Builder().add("client_id", RingWebLogin.CLIENT).add("scope", "client").add("grant_type", "refresh_token").add("refresh_token", old).build())
         val refresh = body.optString("refresh_token")
         if (status in 200..299 && refresh.isNotBlank()) { accept(body, refresh); return access!! }
         if (status in 400..401 && body.optString("error") == "invalid_grant") {
@@ -265,7 +255,7 @@ class RingController(private val app: App, private val prefs: Prefs, private val
 
     companion object {
         const val TAG = "Ring"
-        const val AGENT = "android:com.ringapp"
+        const val AGENT = "SmarthomeTV"
         private const val API = "https://api.ring.com/clients_api/"
         private const val DEVICES = "https://api.ring.com/devices/v1/"
         private val JSON = "application/json".toMediaType()

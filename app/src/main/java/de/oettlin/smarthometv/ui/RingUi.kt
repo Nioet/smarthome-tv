@@ -128,23 +128,17 @@ internal fun RingPage(app: App) {
     val prefs = app.prefs
     val ring by app.ring.state.collectAsStateWithLifecycle()
     val modules by app.modules.collectAsStateWithLifecycle()
-    // Nur im Speicher, nie in den Einstellungen
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
+    var login by remember { mutableStateOf(false) }
     ToggleRow("Ring nutzen", modules.ring) { prefs.ringEnabled = it; app.applyModules() }
     if (!modules.ring) return
     if (!ring.loggedIn) {
-        LaunchedEffect(Unit) { app.ring.cancelLogin() }
-        EditRow("E-Mail", email) { email = it }
-        EditRow("Passwort", password, secret = true) { password = it }
-        if (ring.needCode != null) EditRow(ring.needCode!!, "") { if (it.isNotBlank()) app.ring.login(email, password, it) }
-        ActionRow(if (ring.busy) "Bitte warten …" else if (ring.needCode != null) "Neuen Code anfordern" else "Anmelden", enabled = !ring.busy && email.isNotBlank() && password.isNotBlank()) { app.ring.login(email, password) }
+        ActionRow(if (ring.busy) "Bitte warten …" else "Bei Ring anmelden", enabled = !ring.busy) { app.ring.clearError(); login = true }
         Note(ring.error, warn = true)
-        Note("Das Passwort wird nur für diese Anmeldung verwendet und nicht gespeichert. Ring schickt danach einen Code.")
+        Note("Du meldest dich am Computer auf der Seite von Ring an. E-Mail, Passwort und Code sieht diese App nicht, sie speichert nur das Zugangstoken.")
         Note("Inoffizieller Zugang: Ring kann ihn jederzeit ändern oder sperren.")
+        if (login) RingLoginDialog(app) { login = false }
         return
     }
-    LaunchedEffect(Unit) { password = "" }
     val place = ring.places.firstOrNull { it.id == prefs.ringPlace }
     var chosen by remember(place) { mutableStateOf(place?.name ?: "Bitte wählen") }
     if (ring.places.size > 1) PageRow("Standort", chosen, Modifier) {
@@ -161,4 +155,23 @@ internal fun RingPage(app: App) {
     ActionRow("Abmelden") { app.ring.logout() }
     Note(ring.error, warn = true)
     Note("Nur die Tür des gewählten Standorts klingelt hier. Im Kino-Modus und in der Ruhezeit (Einblendungen) bleibt die Meldung aus.")
+}
+
+/** Zeigt die Adresse der Hilfsseite; die läuft nur, solange dieser Dialog offen ist. */
+@Composable
+private fun RingLoginDialog(app: App, onDismiss: () -> Unit) {
+    val main = remember { android.os.Handler(android.os.Looper.getMainLooper()) }
+    val login = remember { app.ring.webLogin { main.post(onDismiss) } }
+    var address by remember { mutableStateOf<String?>("") }
+    LaunchedEffect(Unit) { address = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { login.open(); login.address } }
+    DisposableEffect(Unit) { onDispose { login.close() } }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.popIn().width(680.dp).background(BS.Panel, RoundedCornerShape(28.dp)).padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Bei Ring anmelden", fontSize = 26.sp, fontWeight = FontWeight.Bold, color = BS.Text)
+            Text("Öffne am Computer im selben WLAN diese Adresse:", fontSize = 16.sp, color = BS.TextDim)
+            Text(address?.ifBlank { "…" } ?: "Kein Netzwerk gefunden", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = BS.Accent)
+            Text("Dort steht, wie es weitergeht. Dieses Fenster offen lassen, es schließt sich von selbst.", fontSize = 15.sp, color = BS.TextDim)
+            Text("Am Handy mit Ring-App klappt es nicht immer: Sie kann die Schlussseite abfangen.", fontSize = 13.sp, color = BS.TextDim)
+        }
+    }
 }

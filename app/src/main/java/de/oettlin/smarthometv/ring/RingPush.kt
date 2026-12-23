@@ -36,13 +36,18 @@ class RingPushService : FirebaseMessagingService() {
 
 /**
  * Selbsttest, nur per adb (geschützt mit android.permission.DUMP), ohne Ring-Konto:
- *   adb shell am broadcast -n de.oettlin.smarthometv/.ring.RingCheck [--es test ding|intercom]
+ *   adb shell am broadcast -n de.oettlin.smarthometv/.ring.RingCheck [--es test ding|intercom|login]
  * Prüft Push-Adresse und WebRTC; mit „test“ erscheint die Klingelmeldung ohne Bild. Die Adresse selbst wird nie ausgegeben.
  */
 class RingCheck : android.content.BroadcastReceiver() {
     override fun onReceive(context: Context, intent: android.content.Intent) {
         val test = intent.getStringExtra("test")
-        if (test != null) { RingOverlay.show(App.instance, RingDevice(1, "Haustür", if (test == "intercom") "intercom_handset_audio" else "doorbell", "", null, true), null, demo = true, force = true); return }
+        if (test != null && test != "login") { RingOverlay.show(App.instance, RingDevice(1, "Haustür", if (test == "intercom") "intercom_handset_audio" else "doorbell", "", null, true), null, demo = true, force = true); return }
+        if (test == "login") {   // Hilfsseite für 40 s öffnen, ohne etwas mit Ring zu tun
+            val l = RingWebLogin(java.util.UUID.randomUUID().toString()) { _, code -> Log.i("Ring", "Hilfsseite: Code mit ${code.length} Zeichen angenommen") }
+            Thread { l.open(); Log.i("Ring", "Hilfsseite: ${l.address}"); Thread.sleep(40_000); l.close() }.start()
+            return
+        }
         val p = goAsync()
         Thread {
             Log.i("Ring", "Push-Test: " + runCatching { RingPush.token(context.applicationContext) }.fold({ "ok, ${it.length} Zeichen" }, { "Fehler ${it.cause ?: it}" }))
