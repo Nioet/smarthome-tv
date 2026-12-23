@@ -31,6 +31,12 @@ class PlanZone(val rooms: Set<String>, val x: Float, val y: Float)
 class PlanWindow(val rect: FloatArray, val room: String?, val shutter: String?, val door: Boolean, val hingeRight: Boolean)
 
 /**
+ * Was sich im Plan laufend ändert. [lit]: Räume mit Licht; [closed]: je Fenster, wie weit der Rollladen zu ist (0..1), null = keiner bekannt;
+ * [door]: Farbe der Wohnungstür nach ihrem Schloss; [solar]: Die Module liefern Strom; [charge]: Akkustand 0..1.
+ */
+data class PlanLive(val lit: Set<PlanRoom>, val closed: List<Float?>, val door: Color?, val solar: Boolean, val charge: Float?)
+
+/**
  * Grundriss für die Übersicht. Er gehört zur Wohnung und nicht in die App: Jeder Fernseher bekommt seine eigene Datei
  * `grundriss.json` (Aufbau: docs/GRUNDRISS.md). Ohne Datei entsteht ein Raster aus den Räumen der App.
  */
@@ -38,6 +44,7 @@ class FloorPlan private constructor(
     val width: Float, val height: Float, val rooms: List<PlanRoom>, val zones: List<PlanZone>, private val grid: Boolean,
     private val outline: List<Float> = emptyList(), private val doors: List<FloatArray> = emptyList(), val windows: List<PlanWindow> = emptyList(),
     private val entrances: List<FloatArray> = emptyList(), private val walls: List<FloatArray> = emptyList(), private val furniture: List<FloatArray> = emptyList(),
+    private val panels: List<FloatArray> = emptyList(), private val batteries: List<FloatArray> = emptyList(),
 ) {
     /** Raum des Plans zu einem Raum- oder Gerätenamen der App; der längste passende Name gewinnt („Gästebad“ vor „Bad“). */
     fun match(name: String): PlanRoom? {
@@ -47,13 +54,18 @@ class FloorPlan private constructor(
             .firstOrNull { (a, _) -> if (a.length > 3) a in n else Regex("(^|[^\\p{L}])${Regex.escape(a)}($|[^\\p{L}])").containsMatchIn(n) }?.second
     }
 
-    /** Zu welchem Raum jedes Fenster gehört. */
-    val windowRooms: List<PlanRoom?> = windows.map { w ->
-        val x = (w.rect[0] + w.rect[2]) / 2; val y = (w.rect[1] + w.rect[3]) / 2
-        rooms.firstOrNull { it.name == w.room } ?: rooms.filter { !it.outdoor }.minByOrNull { r ->
-            val dx = maxOf(r.box.left - x, 0f, x - r.box.right); val dy = maxOf(r.box.top - y, 0f, y - r.box.bottom); dx * dx + dy * dy
+    /** Der nächste Raum drinnen. */
+    private fun nearest(r: FloatArray): PlanRoom? {
+        val x = (r[0] + r[2]) / 2; val y = (r[1] + r[3]) / 2
+        return rooms.filter { !it.outdoor }.minByOrNull {
+            val dx = maxOf(it.box.left - x, 0f, x - it.box.right); val dy = maxOf(it.box.top - y, 0f, y - it.box.bottom); dx * dx + dy * dy
         }
     }
+
+    /** Zu welchem Raum jedes Fenster gehört. */
+    val windowRooms: List<PlanRoom?> = windows.map { w -> rooms.firstOrNull { it.name == w.room } ?: nearest(w.rect) }
+    /** Räume mit Wohnungstür. */
+    val entranceRooms: Set<PlanRoom> = entrances.mapNotNull { nearest(it) }.toSet()
 
     /** Fertige Pfade für eine Größe: beim Zeichnen wird nichts mehr berechnet. */
     inner class Paths(val scale: Float) {
@@ -61,8 +73,7 @@ class FloorPlan private constructor(
         val rooms = this@FloorPlan.rooms.map { path(it.corners, scale) }
     }
 
-    /** [lit]: Räume, in denen Licht brennt. [closed]: je Fenster, wie weit der Rollladen zu ist (0..1), null = keiner bekannt. */
-    fun DrawScope.drawPlan(p: Paths, lit: Set<PlanRoom>, closed: List<Float?>) {
+    fun DrawScope.drawPlan(p: Paths, live: PlanLive) {
         val wall = if (BS.light) Color(0xFF8C929E) else Color(0xFF5A606C)
         val floor = if (BS.light) Color(0xFFF4F5F8) else Color(0xFF1B1E25)
         val ink = if (BS.light) Color.Black else Color.White
@@ -79,14 +90,16 @@ class FloorPlan private constructor(
             if (r.outdoor || grid) drawPath(p.rooms[i], wall, style = Stroke(1.5.dp.toPx()))
         }
         doors.forEach { rect(it, floor) }
-        entrances.forEach { rect(it, Color(0xFFB98A5A), 3f) }
+        entrances.forEach { rect(it, live.door ?: Color(0xFFB98A5A), 3f) }
         furniture.forEach { rect(it, ink.copy(alpha = 0.045f), it.getOrElse(4) { 0f }); rect(it, ink.copy(alpha = 0.10f), it.getOrElse(4) { 0f }, stroke = true) }
-        rooms.forEachIndexed { i, r -> if (r in lit) drawPath(p.rooms[i], litColor) }
+        rooms.forEachIndexed { i, r -> if (r in live.lit) drawPath(p.rooms[i], litColor) }
         walls.forEach { rect(it, wall) }
+        panels.forEach { panel(it, live.solar, p.scale) }
+        batteries.forEach { battery(it, live.charge, p.scale, ink) }
         windows.forEachIndexed { i, w ->
             if (w.door) doorLeaf(w, windowRooms[i], p.scale, ink.copy(alpha = 0.45f))
             rect(w.rect, Color(0xFF7FB4F5), 3f)
-            closed.getOrNull(i)?.takeIf { it > 0.02f }?.let { shutter(w.rect, it, p.scale) }
+            live.closed.getOrNull(i)?.takeIf { it > 0.02f }?.let { shutter(w.rect, it, p.scale) }
         }
     }
 
@@ -109,6 +122,38 @@ class FloorPlan private constructor(
             from = if (left) (if (w.hingeRight) 180f else 90f) else (if (w.hingeRight) 270f else 0f)
         }
         drawArc(c, from, 90f, false, Offset(x - len, y - len), Size(len * 2, len * 2), style = line)
+    }
+
+    /** Solarmodul mit Zellen: leuchtend blau, wenn es Strom liefert, sonst dunkel. */
+    private fun DrawScope.panel(r: FloatArray, on: Boolean, scale: Float) {
+        val a = Offset(r[0] * scale, r[1] * scale); val size = Size((r[2] - r[0]) * scale, (r[3] - r[1]) * scale)
+        val round = CornerRadius(1.5.dp.toPx())
+        drawRoundRect(if (on) Color(0xFF2F7DF0) else Color(0xFF24406E), a, size, round)
+        val grid = Color.White.copy(alpha = if (on) 0.6f else 0.28f); val thin = 1.dp.toPx()
+        val flat = size.width >= size.height
+        val n = ((if (flat) size.width else size.height) / 9.dp.toPx()).toInt().coerceAtLeast(2)
+        for (i in 1 until n) {
+            if (flat) (a.x + size.width * i / n).let { x -> drawLine(grid, Offset(x, a.y), Offset(x, a.y + size.height), thin) }
+            else (a.y + size.height * i / n).let { y -> drawLine(grid, Offset(a.x, y), Offset(a.x + size.width, y), thin) }
+        }
+        if (flat) (a.y + size.height / 2).let { y -> drawLine(grid, Offset(a.x, y), Offset(a.x + size.width, y), thin) }
+        else (a.x + size.width / 2).let { x -> drawLine(grid, Offset(x, a.y), Offset(x, a.y + size.height), thin) }
+        drawRoundRect(if (on) Color(0xFFA9CBFF) else Color(0xFF7D8DA8), a, size, round, style = Stroke(thin))
+    }
+
+    /** Akku in der Form seines Rechtecks, gefüllt nach Ladestand (hochkant von unten, quer von links). */
+    private fun DrawScope.battery(r: FloatArray, charge: Float?, scale: Float, ink: Color) {
+        val a = Offset(r[0] * scale, r[1] * scale); val size = Size((r[2] - r[0]) * scale, (r[3] - r[1]) * scale)
+        val upright = size.height > size.width; val round = CornerRadius(2.dp.toPx()); val cap = 1.5.dp.toPx()
+        drawRoundRect(if (BS.light) Color.White else Color(0xFF14161C), a, size, round)
+        if (charge != null) {
+            val c = if (charge < 0.15f) Color(0xFFE5534B) else Color(0xFF3DBB6C); val m = 2.dp.toPx()
+            val w = size.width - 2 * m; val h = size.height - 2 * m; val part = charge.coerceIn(0.04f, 1f)
+            if (upright) drawRect(c, Offset(a.x + m, a.y + m + h * (1 - part)), Size(w, h * part)) else drawRect(c, Offset(a.x + m, a.y + m), Size(w * part, h))
+        }
+        val line = ink.copy(alpha = 0.85f)
+        drawRoundRect(line, a, size, round, style = Stroke(1.2.dp.toPx()))
+        if (upright) drawRect(line, Offset(a.x + size.width * 0.3f, a.y - cap), Size(size.width * 0.4f, cap)) else drawRect(line, Offset(a.x + size.width, a.y + size.height * 0.3f), Size(cap, size.height * 0.4f))
     }
 
     /** Rollladen: Lamellen über dem Glas, so weit wie er zu ist. */
@@ -192,7 +237,7 @@ class FloorPlan private constructor(
             require(w > 0 && h > 0)
             return FloorPlan(w, h, rooms,
                 o.optJSONArray("zones").objects().map { z -> val at = z.getJSONArray("at").floats(); PlanZone(z.getJSONArray("rooms").strings().toSet(), at[0], at[1]) },
-                false, outline, o.rects("doors"), o.optJSONArray("windows")?.let { a -> List(a.length()) { window(a.get(it)) } }.orEmpty(), o.rects("entrances"), o.rects("walls"), o.rects("furniture"))
+                false, outline, o.rects("doors"), o.optJSONArray("windows")?.let { a -> List(a.length()) { window(a.get(it)) } }.orEmpty(), o.rects("entrances"), o.rects("walls"), o.rects("furniture"), o.rects("solar"), o.rects("battery"))
         }
     }
 }

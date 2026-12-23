@@ -38,4 +38,6 @@ Rechtecke sind `[links, oben, rechts, unten]`, Umrisse `[x, y, x, y, …]`.
   `{ "rect": [100, 5, 200, 15], "room": "Küche", "shutter": "Küche links", "door": true, "hinge": "right" }`.
   Rollläden des Raums erscheinen von selbst auf seinen Fenstern. `shutter` (Teil des Gerätenamens) ordnet einen bestimmten zu,
   `door` zeichnet einen Flügel zum Öffnen. Prüfen: `adb shell am broadcast -n de.oettlin.smarthometv/.ui.PlanCheck`, dann `adb logcat -d -s PlanCheck`.
+- `solar`, `battery`: Rechtecke für Solarmodule und Akku; Module leuchten, wenn sie Strom liefern, der Akku füllt sich nach Ladestand.
+- `entrances`: Wohnungstür; mit Nuki grün = verriegelt, orange = nicht verriegelt oder offen, rot = Schloss prüfen.
 - `furniture`: fünfter Wert ist der Eckenradius.

@@ -129,7 +129,7 @@ fun Overview(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent
             val planH = planW * (plan.height / plan.width)
             Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                 Column(Modifier.width(planW).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(gap)) {
-                    Plan(app, plan, rooms, canSwitch, Modifier.size(planW, planH), start) { r -> val hidden = app.prefs.hiddenDevices; open(OverviewTarget.Tiles(r.room.name, r.devices.map { it.key }.filter { it !in hidden })) }
+                    Plan(app, s, plan, rooms, canSwitch, Modifier.size(planW, planH), start) { r -> val hidden = app.prefs.hiddenDevices; open(OverviewTarget.Tiles(r.room.name, r.devices.map { it.key }.filter { it !in hidden })) }
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(gap)) {
                         if (modules.roborock) s.robo.devices.firstOrNull().let { r ->
                             StatusCard(Icons.Rounded.CleaningServices, if (r != null && r.online && roborockBusy(r)) Tone.ACTIVE else Tone.OFF, "Saugroboter", r?.let { roborockStatus(it) } ?: "Lade …", Modifier.weight(1f)) {
@@ -165,7 +165,7 @@ fun Overview(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent
 // ---------------------------------------------------------------- Grundriss
 
 @Composable
-private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch: Boolean, modifier: Modifier, start: FocusRequester, onOpen: (PlanContent) -> Unit) {
+private fun Plan(app: App, s: HomeSnapshot, plan: FloorPlan, rooms: List<PlanContent>, canSwitch: Boolean, modifier: Modifier, start: FocusRequester, onOpen: (PlanContent) -> Unit) {
     var marked by remember { mutableStateOf<String?>(null) }
     BoxWithConstraints(modifier) {
         val scale = with(LocalDensity.current) { maxWidth.toPx() } / plan.width
@@ -173,8 +173,13 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
         val paths = remember(scale, plan) { plan.Paths(scale) }
         val lit = remember(rooms) { rooms.filter { it.lampsOn > 0 }.map { it.room }.toSet() }
         val closed = remember(rooms, plan) { windowsClosed(plan, rooms) }
+        val modules = app.modules.value
+        val locks = if (modules.nuki) s.nuki.locks.filter { !it.opener } else emptyList()
+        val lock = doorLock(locks)
+        val solar = s.anker.solarPower.takeIf { modules.anker }; val soc = s.anker.batterySoc.takeIf { modules.anker }
+        val drawn = remember(lit, closed, lock, solar, soc) { PlanLive(lit, closed, lock?.color, (solar ?: 0.0) >= 5, soc?.let { (it / 100).toFloat() }) }
         val windowed = remember(plan) { plan.windowRooms.filterNotNull().toSet() }
-        Canvas(Modifier.fillMaxSize()) { with(plan) { drawPlan(paths, lit, closed) } }
+        Canvas(Modifier.fillMaxSize()) { with(plan) { drawPlan(paths, drawn) } }
         // Die Markierung eigens zeichnen: beim Navigieren bleibt der Plan darunter unverändert
         Canvas(Modifier.fillMaxSize()) {
             val i = plan.rooms.indexOfFirst { it.name == marked }
@@ -188,8 +193,8 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
         rooms.forEach { r -> androidx.compose.runtime.key(r.room.name) {
             val b = r.room.box
             val ok = remember { OkPress() }
-            val narrow = unit * b.width < 100.dp
-            val below = narrow || unit * b.width < (r.room.name.length * 7 + 50).dp   // Symbole passen hier nicht neben den Namen
+            val narrow = unit * b.width < 96.dp
+            val below = narrow || unit * b.width < (r.room.name.length * 7 + 46).dp   // Symbole passen hier nicht neben den Namen
             val live by androidx.compose.runtime.rememberUpdatedState(canSwitch)   // mit dem gespeicherten Stand nicht schalten
             val current by androidx.compose.runtime.rememberUpdatedState(r)
             Column(
@@ -207,6 +212,7 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
                     if (r.lamps.isNotEmpty()) Icon(Icons.Rounded.Lightbulb, if (r.lampsOn > 0) "Licht an" else "Licht aus", tint = if (r.lampsOn > 0) Tone.LIGHT.color else BS.TextDim.copy(alpha = 0.6f), modifier = Modifier.size(12.dp))
                     if (r.fanOn) Icon(Icons.Rounded.Air, "Lüfter an", tint = BS.Fan, modifier = Modifier.size(12.dp))
                     if (r.heating) HeatSign()
+                    if (r.room in plan.entranceRooms && lock != null) Icon(if (lock == DoorLock.LOCKED) Icons.Rounded.Lock else Icons.Rounded.LockOpen, lock.title, tint = lock.color, modifier = Modifier.size(13.dp))
                     // Ohne gezeichnete Fenster (Raster) steht der Rollladen als Symbol beim Namen
                     if (r.room !in windowed && r.covers.any { it.closed > 0.5f }) Icon(Icons.Rounded.Blinds, "Rollladen zu", tint = BS.TextDim, modifier = Modifier.size(12.dp))
                 }
@@ -231,6 +237,18 @@ private fun Plan(app: App, plan: FloorPlan, rooms: List<PlanContent>, canSwitch:
             }
         }
     }
+}
+
+/** Wohnungstür im Plan. Unbekannt (nicht erreichbar) zeigt nichts, statt etwas Falsches. */
+private enum class DoorLock(val title: String, val color: Color) {
+    LOCKED("Verriegelt", Color(0xFF3DBB6C)), UNLOCKED("Nicht verriegelt", Color(0xFFF0912B)), TROUBLE("Schloss prüfen", Color(0xFFE5534B))
+}
+
+private fun doorLock(locks: List<de.oettlin.smarthometv.nuki.NukiLock>): DoorLock? = when {
+    locks.isEmpty() || locks.any { !it.online } -> null
+    locks.any { it.trouble } -> DoorLock.TROUBLE
+    locks.all { it.locked && !it.doorOpen } -> DoorLock.LOCKED
+    else -> DoorLock.UNLOCKED
 }
 
 /** Heizkörper mit aufsteigender Wärme: Hier heizt es gerade. */
