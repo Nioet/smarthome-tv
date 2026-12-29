@@ -40,6 +40,9 @@ data class BambuPrinter(
     val printError: Int = 0,
     val hms: Int = 0,
     val rtspUrl: String? = null,
+    /** Kameras fürs Livebild und die gerade gezeigte (4 = Hauptkamera, 5 = von oben). Der Drucker sendet immer nur eine. */
+    val cameras: List<Int> = emptyList(),
+    val camera: Int? = null,
     val ip: String? = null,
     val updated: Long = 0,
 ) : java.io.Serializable {
@@ -48,6 +51,8 @@ data class BambuPrinter(
     val active get() = printing || paused
     val finished get() = gcodeState == "FINISH"
     val failed get() = gcodeState == "FAILED" || printError != 0
+    /** Die nächste Kamera zum Umschalten; null, wenn der Drucker nur eine hat. */
+    val nextCamera get() = cameras.takeIf { it.size > 1 }?.let { it[(it.indexOf(camera) + 1) % it.size] }
     /** A1/P1 senden JPEG-Bilder über Port 6000, X1/P2S/H2 RTSPS über Port 322. */
     val jpegCamera get() = model.uppercase().let { it.startsWith("A1") || it.startsWith("P1") }
 }
@@ -63,6 +68,8 @@ data class BambuState(
     val message: String? = null,
     val error: String? = null,
 ) : java.io.Serializable
+
+fun bambuCameraName(id: Int?): String = when (id) { 4 -> "Hauptkamera"; 5 -> "Kamera oben"; else -> "Kamera ${id ?: ""}".trim() }
 
 fun bambuStateName(p: BambuPrinter): String = when {
     !p.online && p.gcodeState == null -> "Offline"
@@ -363,6 +370,8 @@ class BambuController(private val prefs: Prefs, private val scope: CoroutineScop
             printError = i("print_error") ?: p.printError,
             hms = o.optJSONArray("hms")?.length() ?: p.hms,
             rtspUrl = o.optJSONObject("ipcam")?.optString("rtsp_url")?.ifBlank { null } ?: p.rtspUrl,
+            cameras = o.optJSONObject("ipcam")?.optJSONArray("support_liveview_cams")?.let { a -> (0 until a.length()).map { a.optInt(it) }.sorted() } ?: p.cameras,
+            camera = o.optJSONObject("ipcam")?.takeIf { it.has("current_liveview") }?.optInt("current_liveview") ?: p.camera,
             ip = ip ?: p.ip,
             online = true,
             updated = System.currentTimeMillis(),
@@ -394,6 +403,10 @@ class BambuController(private val prefs: Prefs, private val scope: CoroutineScop
     fun setLight(p: BambuPrinter, on: Boolean) = command(p, "system", JSONObject().put("command", "ledctrl")
         .put("led_node", "chamber_light").put("led_mode", if (on) "on" else "off")
         .put("led_on_time", 500).put("led_off_time", 500).put("loop_times", 1).put("interval_time", 1000))
+
+    /** Andere Kamera zeigen. Gilt am Drucker selbst, also auch für Bambu Studio und Handy. Die Bestätigung kommt mit current_liveview. */
+    fun setCamera(p: BambuPrinter, id: Int) = command(p, "camera", JSONObject().put("command", "change_liveview_cam_idx")
+        .put("camera_id", id).put("peer_name", "studio").put("version", 1))
 
     private fun command(p: BambuPrinter, type: String, body: JSONObject) = scope.launch {
         body.put("sequence_id", (seq++).toString())

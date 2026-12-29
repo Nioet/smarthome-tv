@@ -110,6 +110,7 @@ fun BambuDialog(app: App, p: BambuPrinter, onDismiss: () -> Unit) {
                     ChipButton(if (p.light == true) "Licht aus" else "Licht an",
                         modifier = if (!p.active) Modifier.focusRequester(first) else Modifier) { lightTouched = true; app.bambu.setLight(p, p.light != true) }
                 }
+                p.nextCamera?.let { next -> ChipButton("Zeige ${de.oettlin.smarthometv.bambu.bambuCameraName(next)}") { app.bambu.setCamera(p, next) } }
                 if (p.active) {
                     if (!confirmStop) ChipButton("Druck abbrechen …") { confirmStop = true }
                     else Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {

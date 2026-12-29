@@ -47,6 +47,11 @@ class CameraCheck : BroadcastReceiver() {
             App.instance.bambu.state.value.printers.forEach { App.instance.bambu.setLight(it, on) }
             log("Licht gesetzt: $on"); Thread.sleep(3000); return
         }
+        intent0?.getIntExtra("camera", 0)?.takeIf { it > 0 }?.let { id ->
+            App.instance.bambu.state.value.printers.filter { id in it.cameras }.forEach { App.instance.bambu.setCamera(it, id) }
+            repeat(8) { n -> Thread.sleep(1000); log("nach ${n + 1} s: Kamera ${App.instance.bambu.state.value.printers.map { it.camera }}, Meldung ${App.instance.bambu.state.value.message}") }
+            return
+        }
         intent0?.getStringExtra("toast")?.let { de.oettlin.smarthometv.overlay.Island.toast(App.instance, intent0!!.getStringExtra("kind") ?: "coffee", it, intent0!!.getBooleanExtra("force", false)); log("Mitteilung: $it"); return }
         if (intent0?.getBooleanExtra("demo", false) == true) { de.oettlin.smarthometv.overlay.Island.demo(App.instance); log("Beispiel-Balken"); return }
         if (intent0?.getBooleanExtra("pip", false) == true) { log("Bild-in-Bild-Vorschau"); PrinterOverlay.preview(App.instance); return }
@@ -65,7 +70,7 @@ class CameraCheck : BroadcastReceiver() {
                 .onSuccess { log("1 TCP $ip:$port offen (${System.currentTimeMillis() - t0} ms)") }
                 .onFailure { log("1 TCP $ip:$port NICHT erreichbar: $it"); return@run }
             if (p.jpegCamera) continue
-            val path = p.rtspUrl?.takeIf { it.startsWith("rtsp") }?.let { android.net.Uri.parse(it).path }?.takeIf { it.length > 1 } ?: "/streaming/live/1"
+            val path = intent0?.getStringExtra("path") ?: p.rtspUrl?.takeIf { it.startsWith("rtsp") }?.let { android.net.Uri.parse(it).path }?.takeIf { it.length > 1 } ?: "/streaming/live/1"
             val lightTest = intent0?.getBooleanExtra("light", false) == true
             if (lightTest) {
                 App.instance.bambu.setLight(p, true); Thread.sleep(4000)

@@ -62,9 +62,24 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
 
     init {
         setBackgroundColor(Color.BLACK)
-        addView(player, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        addView(player, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, Gravity.CENTER))
         addView(image, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    /** Seitenverhältnis des Stroms: Die Hauptkamera sendet 1680×1080, die obere 1632×1224. */
+    private var videoAspect = 0f
+
+    /** Nie verzerren: im Bild-in-Bild die Fläche füllen (Ränder abschneiden), in der App das ganze Bild zeigen. */
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        super.onMeasure(widthSpec, heightSpec)
+        val w = measuredWidth; val h = measuredHeight
+        if (videoAspect <= 0f || w == 0 || h == 0) return
+        val wide = videoAspect > w / h.toFloat()
+        val byWidth = if (overlay) !wide else wide
+        val pw = if (byWidth) w else (h * videoAspect).toInt()
+        val ph = if (byWidth) (w / videoAspect).toInt() else h
+        player.measure(MeasureSpec.makeMeasureSpec(pw, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(ph, MeasureSpec.EXACTLY))
     }
 
     /** Zeigt das Bild des Druckers; ruft man es erneut mit demselben Drucker auf, läuft der Strom einfach weiter. */
@@ -72,7 +87,7 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
         lightOff = p.light == false
         printer = p
         // Licht gehört dazu: der P3C sendet bei ausgeschaltetem Kammerlicht keine Bilder, beim Einschalten neu versuchen
-        val key = "${p.serial}|${p.ip}|${p.rtspUrl}|${p.accessCode}|${p.light}"
+        val key = "${p.serial}|${p.ip}|${p.rtspUrl}|${p.accessCode}|${p.light}|${p.camera}"
         if (key == shownKey) return
         release(); shownKey = key
         when {
@@ -133,15 +148,16 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
         val path = reported?.takeIf { it.startsWith("rtsp") }?.let { android.net.Uri.parse(it).path }?.takeIf { it.length > 1 } ?: "/streaming/live/1"
         Log.i(TAG, "RTSPS gemeldet: ${reported?.replace(Regex("//[^@/]*@"), "//")} → Pfad $path")
         val key = shownKey
+        val cacheKey = "$ip$path|${printer?.camera}"   // jede Kamera hat eigene Videoparameter
         Thread {
             // Der Drucker nennt SPS/PPS nicht in der Beschreibung (fmtp fehlt), der Player braucht sie aber:
             // einmal kurz aus dem Videostrom lesen und merken.
             // Ohne Kammerlicht (oder im Leerlauf) schickt der Drucker nach PLAY keine Daten: dann Hinweis und
             // alle 10 s erneut versuchen, solange die Ansicht offen ist.
-            var fmtp = fmtpCache["$ip$path"]
+            var fmtp = fmtpCache[cacheKey]
             while (fmtp == null && shownKey == key) {
                 fmtp = runCatching { RtspProbe.fmtp(ip, 322, "bblp", code, path, waitMs = 8_000) }
-                    .onFailure { Log.w(TAG, "Vorabfrage", it) }.getOrNull()?.also { fmtpCache["$ip$path"] = it }
+                    .onFailure { Log.w(TAG, "Vorabfrage", it) }.getOrNull()?.also { fmtpCache[cacheKey] = it }
                 Log.i(TAG, "fmtp: ${fmtp ?: "keine"}")
                 if (fmtp == null) {
                     text(if (lightOff) "Kammerlicht ist aus –\nohne Licht sendet die Kamera kein Bild" else "Die Kamera sendet gerade kein Bild")
@@ -162,6 +178,9 @@ class BambuCameraView(context: Context, private val overlay: Boolean = false) : 
             p.volume = 0f
             p.addListener(object : Player.Listener {
                 override fun onPlaybackStateChanged(state: Int) = Unit
+                override fun onVideoSizeChanged(v: androidx.media3.common.VideoSize) {
+                    if (v.width > 0 && v.height > 0) { videoAspect = v.width * v.pixelWidthHeightRatio / v.height; requestLayout() }
+                }
                 override fun onRenderedFirstFrame() {
                     gotFrame = true; text(null)
                     // Bild-in-Bild: erstes Bild weich einblenden (geht nur mit TextureView)
