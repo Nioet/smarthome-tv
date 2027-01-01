@@ -20,6 +20,7 @@ Geräte erscheinen als Kacheln, nach Räumen sortiert. OK schaltet ein Gerät, l
 | **Meross** (Steckdosen) | lokal im WLAN; Schlüssel einmalig aus dem Meross-Konto | Steckdose an/aus pro Anschluss, aktuelle Leistung bei Modellen mit Messung (z. B. MSS310) – *neu, zum Testen* |
 | **Sonoff AirGuard** (Luftqualität) | Cloud (eWeLink, eigene Entwickler-App) | CO₂ bzw. PM2,5, Temperatur, Luftfeuchte als Kachel – *experimentell, zum Testen* |
 | **Roborock** | Cloud (inoffiziell, Anmeldung per E-Mail-Code) | Saugroboter: Zustand und Akku (alle 20 min); Steuern folgt – *neu, zum Testen* |
+| **Bambu Lab** | Cloud für den Zustand (Bambu-Konto), Kamera direkt im Heimnetz | 3D-Drucker: Fortschritt, Restzeit, Temperaturen, Pause/Stopp, Licht, Kamerabild, auch als Bild-in-Bild über anderen Apps; bei zwei Kameras umschaltbar. Getestet mit dem P3C; fürs Kamerabild am Drucker „LAN Only Liveview“ einschalten |
 | **Apple Home** | HomeKit-Brücke auf dem TV | zeigt ausgewählte Geräte in der Home-App |
 
 Für jedes Gerät gibt es den Schalter **„In Apple Home zeigen“**. Geräte, die sich selbst mit Apple Home verbinden (Hue, später Tado, IKEA), laufen nicht über die Brücke.

@@ -21,8 +21,8 @@ android {
         applicationId = "de.oettlin.smarthometv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.8.0"
+        versionCode = 14
+        versionName = "0.9.0"
         // Fernseher haben ARM-Prozessoren; die WebRTC-Bibliothek käme sonst vierfach mit
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
     }
